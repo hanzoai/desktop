@@ -42,4 +42,65 @@ describe('minimal-chat-desktop example App', () => {
       expect(screen.getByText('Local model response ready.')).toBeTruthy();
     });
   });
+
+  it('retries a failed prompt without sending the failed turn in chat history', async () => {
+    const requests: Array<{ role: string; content: string }[]> = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, options) => {
+      if (String(input).endsWith('/v1/models')) {
+        return Response.json({ data: [{ id: 'qwen3-4b' }] });
+      }
+      const { messages } = JSON.parse(String(options?.body));
+      requests.push(messages);
+      if (requests.length === 2) return new Response('Try again', { status: 503 });
+      if (messages.at(-2)?.role === 'user') {
+        return new Response('Expected alternating turns', { status: 400 });
+      }
+      return Response.json({
+        choices: [{ message: { content: requests.length === 1 ? 'Hello!' : 'Retry worked.' } }],
+      });
+    });
+
+    render(<App />);
+    await screen.findByText('Engine online (1 models)');
+    const prompt = screen.getByRole('textbox', { name: 'Prompt' });
+    fireEvent.change(prompt, { target: { value: 'Hello' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    await screen.findByText('Hello!');
+
+    fireEvent.change(prompt, { target: { value: 'Try this again' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    expect((await screen.findByRole('alert')).textContent).toContain('HTTP 503');
+    fireEvent.change(prompt, { target: { value: 'Try this again!' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+
+    await waitFor(() => expect(requests[2]).toEqual([
+      { role: 'user', content: 'Hello' },
+      { role: 'assistant', content: 'Hello!' },
+      { role: 'user', content: 'Try this again!' },
+    ]));
+    expect(await screen.findByText('Retry worked.')).toBeTruthy();
+    expect(screen.queryByText('Try this again')).toBeNull();
+  });
+
+  it.each(['', 'A newer draft'])('preserves the prompt after a failure with draft %j', async (draft) => {
+    const completion = Promise.withResolvers<Response>();
+    vi.spyOn(globalThis, 'fetch').mockImplementation((input) => {
+      if (String(input).endsWith('/v1/models')) {
+        return Promise.resolve(Response.json({ data: [{ id: 'qwen3-4b' }] }));
+      }
+      return completion.promise;
+    });
+
+    render(<App />);
+    await screen.findByText('Engine online (1 models)');
+    const prompt = screen.getByLabelText<HTMLInputElement>('Prompt');
+    fireEvent.change(prompt, { target: { value: 'An unfinished turn' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    expect(screen.getByText('An unfinished turn')).toBeTruthy();
+    fireEvent.change(prompt, { target: { value: draft } });
+    completion.resolve(new Response('Engine offline', { status: 503 }));
+
+    expect((await screen.findByRole('alert')).textContent).toContain('HTTP 503');
+    expect(prompt.value).toBe(draft || 'An unfinished turn');
+  });
 });
