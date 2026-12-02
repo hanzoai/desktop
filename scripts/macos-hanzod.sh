@@ -3,8 +3,20 @@ set -euo pipefail
 
 # The app looks for hanzod next to its own executable. Give Tauri the matching
 # sidecar before it assembles and signs the app, DMG, and updater archive.
-node_release=v1.19.6
-download_url="https://github.com/hanzoai/node/releases/download/$node_release"
+# Single version pin lives in hanzo-inc/app desktop/scripts/release/hanzod-version.
+resolve_node_release() {
+  local dir=$1 pin
+  if [[ -n "${HANZOD_VERSION:-}" ]]; then
+    printf '%s' "$HANZOD_VERSION"
+    return
+  fi
+  pin="$dir/../scripts/release/hanzod-version"
+  if [[ -f "$pin" ]]; then
+    tr -d '[:space:]' < "$pin"
+    return
+  fi
+  printf 'v1.19.6'
+}
 
 fail() {
   printf 'hanzod: %s\n' "$*" >&2
@@ -38,6 +50,8 @@ download_binary() {
 
 [[ "$#" -eq 3 ]] || fail 'usage: macos-hanzod.sh <stage|verify> <tauri-target> <src-tauri-directory|app-bundle>'
 action=$1 target=$2 directory=$3
+node_release=$(resolve_node_release "$directory")
+download_url="https://github.com/hanzoai/node/releases/download/$node_release"
 case "$target" in
   aarch64-apple-darwin) architectures=(arm64) ;;
   x86_64-apple-darwin) architectures=(x86_64) ;;
