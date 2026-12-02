@@ -8,7 +8,6 @@ import { App, type Titlebar } from '@hanzo/app/App';
 import { org as sessionOrg } from '@hanzo/app/lib/session';
 import { empty } from '@hanzo/app/open';
 import { useScheme } from '@hanzo/appearance';
-import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { ErrorBoundary } from 'react-error-boundary';
@@ -75,14 +74,14 @@ configure({
   // Dev's runtime is the Dev server on this computer (src-tauri local_dev.rs): the address it
   // published, and a one-time pairing credential its CLI issues for each session.
   runtime: async () => {
-    const here = await invoke<{ id: string; origin: string } | null>('dev_local_runtime');
+    const here = await safeInvoke<{ id: string; origin: string } | null>('dev_local_runtime');
     return here
       ? {
           kind: 'machine',
           id: here.id,
           label: 'This computer',
           zap: here.origin,
-          token: () => invoke<string>('dev_local_pairing'),
+          token: async () => (await safeInvoke<string>('dev_local_pairing')) ?? '',
         }
       : null;
   },
@@ -827,6 +826,10 @@ function Gate() {
   const raw = here.split('?')[0] || '/';
   const path = raw === '/' || raw === '/index.html' ? '/chat' : raw;
   const isSettings = path === '/settings' || path.startsWith('/settings/');
+  const lastNonSettingsRef = useRef('/chat');
+  if (!isSettings && !DOORS.has(path)) {
+    lastNonSettingsRef.current = here || path;
+  }
   welcoming.current = !isAuthenticated && !isSettings && (DOORS.has(path) || !visiting);
 
   if (isLoading && !isSettings) return <LoadingScreen message="Loading Hanzo AI…" />;
@@ -887,7 +890,7 @@ function Gate() {
           keychain.removeItem('hanzo_iam_refresh_token');
           window.location.assign('/chat');
         }}
-        onBack={() => window.history.pushState(null, '', '/chat')}
+        onBack={() => window.history.pushState(null, '', lastNonSettingsRef.current || '/chat')}
       />
     );
   }

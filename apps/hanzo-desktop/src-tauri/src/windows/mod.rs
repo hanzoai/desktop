@@ -85,6 +85,42 @@ pub fn navigate(url: &tauri::Url) -> Navigation {
     navigation(url, dev_base())
 }
 
+#[cfg(target_os = "windows")]
+fn apply_windows_chrome(window: &WebviewWindow) {
+    #[link(name = "dwmapi")]
+    extern "system" {
+        fn DwmSetWindowAttribute(
+            hwnd: isize,
+            dw_attribute: u32,
+            pv_attribute: *const std::ffi::c_void,
+            cb_attribute: u32,
+        ) -> i32;
+    }
+    const DWMWA_USE_IMMERSIVE_DARK_MODE: u32 = 20;
+    const DWMWA_WINDOW_CORNER_PREFERENCE: u32 = 33;
+    const DWMWCP_ROUND: u32 = 2;
+
+    if let Ok(hwnd) = window.hwnd() {
+        let raw = hwnd.0 as isize;
+        let dark: u32 = 1;
+        let round: u32 = DWMWCP_ROUND;
+        unsafe {
+            let _ = DwmSetWindowAttribute(
+                raw,
+                DWMWA_USE_IMMERSIVE_DARK_MODE,
+                (&dark as *const u32).cast(),
+                std::mem::size_of::<u32>() as u32,
+            );
+            let _ = DwmSetWindowAttribute(
+                raw,
+                DWMWA_WINDOW_CORNER_PREFERENCE,
+                (&round as *const u32).cast(),
+                std::mem::size_of::<u32>() as u32,
+            );
+        }
+    }
+}
+
 pub fn recreate_window(app_handle: AppHandle, window_name: Window, focus: bool) -> tauri::Result<WebviewWindow> {
     let label = window_name.as_str();
     if let Some(window) = app_handle.get_webview_window(label) {
@@ -113,15 +149,30 @@ pub fn recreate_window(app_handle: AppHandle, window_name: Window, focus: bool) 
             window_config.url = main_url(
                 option_env!("DEV_START_PATH").unwrap_or("/chat"),
             );
-            window_config.transparent = true;
-            // The window keeps macOS's own controls: the lights sit over the
-            // page (Overlay), and the app's bar reserves their corner.
-            window_config.decorations = true;
+            window_config.decorations = cfg!(target_os = "macos");
+            window_config.shadow = true;
+            if cfg!(target_os = "macos") {
+                window_config.transparent = true;
+                window_config.title_bar_style = tauri::TitleBarStyle::Overlay;
+                window_config.hidden_title = true;
+            } else if cfg!(target_os = "windows") {
+                window_config.transparent = false;
+                window_config.background_color = Some(tauri::window::Color(0, 0, 0, 255));
+                window_config.title_bar_style = tauri::TitleBarStyle::Visible;
+                window_config.hidden_title = true;
+            } else {
+                window_config.transparent = true;
+                window_config.background_color = Some(tauri::window::Color(0, 0, 0, 0));
+                window_config.title_bar_style = tauri::TitleBarStyle::Visible;
+                window_config.hidden_title = true;
+            }
         }
         match WebviewWindowBuilder::from_config(&app_handle, &window_config) {
             Ok(builder) => match builder.build() {
                 Ok(window) => {
                     log::info!("window {} created", label);
+                    #[cfg(target_os = "windows")]
+                    apply_windows_chrome(&window);
                     microphone::permit(&window);
                     if focus {
                         log::info!("focusing newly created window {}", label);

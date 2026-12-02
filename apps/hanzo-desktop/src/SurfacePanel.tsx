@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { invoke } from '@tauri-apps/api/core';
 import { openUrl } from '@tauri-apps/plugin-opener';
+import { reportProblem } from '@hanzo/app/Report';
 import {
+  Bug,
   ChevronRight,
   Columns2,
   Cpu,
@@ -22,6 +23,7 @@ import {
   RefreshCw,
   Rows2,
   Send,
+  Settings,
   Smartphone,
   SquareMenu,
   SquareTerminal,
@@ -31,6 +33,7 @@ import {
 import { Update } from './update';
 import { CodeFileViewer } from './lib/CodeFileViewer';
 import { getFileVisual } from './lib/file-style';
+import { safeInvoke } from './utils/tauri-check';
 
 export type SurfaceKind =
   | 'browser'
@@ -166,6 +169,10 @@ export function selectSurfaceTab(id: string) {
 if (typeof window !== 'undefined') {
   window.addEventListener('hanzo:open-local-terminal', () => {
     openSurface('terminal');
+  });
+  window.addEventListener('hanzo:open-browser-tabs', (e) => {
+    e.preventDefault();
+    openSurface('browser');
   });
 }
 
@@ -383,6 +390,16 @@ export function TopRightControls() {
         >
           <PanelRight size={16} strokeWidth={1.85} />
         </button>
+        <button
+          type="button"
+          data-slot="desktop-settings-toggle"
+          className="hz-chrome-btn"
+          aria-label="Settings"
+          title="Settings (Ctrl+,)"
+          onClick={() => window.history.pushState(null, '', '/settings')}
+        >
+          <Settings size={15} strokeWidth={1.85} />
+        </button>
       </div>
     </>
   );
@@ -401,7 +418,7 @@ export function WorkspaceDetailsPopover({
 
   useEffect(() => {
     if (!detailsOpen) return;
-    void invoke<{ id: string; origin: string } | null>('dev_local_runtime')
+    void safeInvoke<{ id: string; origin: string } | null>('dev_local_runtime')
       .then((r) => setDevOrigin(r?.origin ?? null))
       .catch(() => setDevOrigin(null));
     void fetch('http://127.0.0.1:36900/v1/models')
@@ -473,6 +490,18 @@ export function WorkspaceDetailsPopover({
         >
           <Cpu size={13} />
           Settings (⌘,)
+        </button>
+        <button
+          type="button"
+          data-slot="details-report-problem"
+          className="hz-details-action"
+          onClick={() => {
+            closeDetailsPopover();
+            reportProblem();
+          }}
+        >
+          <Bug size={13} />
+          Report a problem
         </button>
       </div>
     </div>
@@ -558,7 +587,7 @@ function FilesSurface() {
   const [err, setErr] = useState<string | null>(null);
 
   useEffect(() => {
-    void invoke<LocalFolder[]>('local_workspace_discover')
+    void safeInvoke<LocalFolder[]>('local_workspace_discover')
       .then((list) => {
         setFolders(Array.isArray(list) ? list : []);
         if (list?.[0]?.path) setCwd(list[0].path);
@@ -569,14 +598,14 @@ function FilesSurface() {
   useEffect(() => {
     if (!cwd) return;
     setErr(null);
-    void invoke<LocalEntry[]>('local_workspace_list', { dirPath: cwd })
+    void safeInvoke<LocalEntry[]>('local_workspace_list', { dirPath: cwd })
       .then((items) => setEntries(Array.isArray(items) ? items : []))
       .catch((e) => setErr(String(e)));
   }, [cwd]);
 
   const pickFolder = async () => {
     try {
-      const picked = await invoke<string | null>('local_workspace_open_dialog');
+      const picked = await safeInvoke<string | null>('local_workspace_open_dialog');
       if (picked) {
         setCwd(picked);
         setFilePath(null);
@@ -594,9 +623,11 @@ function FilesSurface() {
       return;
     }
     try {
-      const content = await invoke<string>('local_workspace_read_file', { filePath: entry.path });
-      setFilePath(entry.path);
-      setFileContent(content);
+      const content = await safeInvoke<string>('local_workspace_read_file', { filePath: entry.path });
+      if (content !== null) {
+        setFilePath(entry.path);
+        setFileContent(content);
+      }
     } catch (e) {
       setErr(String(e));
     }
@@ -676,10 +707,10 @@ function DeviceSurface() {
   const [engineOnline, setEngineOnline] = useState(false);
 
   const refresh = () => {
-    void invoke<{ id: string; origin: string } | null>('dev_local_runtime')
+    void safeInvoke<{ id: string; origin: string } | null>('dev_local_runtime')
       .then(setLocalDev)
       .catch(() => setLocalDev(null));
-    void invoke<Array<{ id?: string; name?: string; status?: string; kind?: string }>>('machine_list')
+    void safeInvoke<Array<{ id?: string; name?: string; status?: string; kind?: string }>>('machine_list')
       .then((list) => setMachines(Array.isArray(list) ? list : []))
       .catch(() => setMachines([]));
     void fetch('http://127.0.0.1:36900/v1/models')

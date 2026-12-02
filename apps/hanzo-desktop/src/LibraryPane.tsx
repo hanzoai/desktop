@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { getBrand } from '@hanzo/desktop-brand-config';
-import { invoke } from '@tauri-apps/api/core';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { HanzoMark } from '@hanzogui/shell';
 import { keychain } from './keychain';
@@ -247,7 +246,7 @@ export function LibraryOverlay({ onClose: _onClose }: { onClose: () => void }) {
   const [loading, setLoading] = useState(false);
 
   const loadFolders = () => {
-    void invoke<LocalFolder[]>('local_workspace_discover')
+    void safeInvoke<LocalFolder[]>('local_workspace_discover')
       .then((list) => {
         const items = Array.isArray(list) ? list : [];
         setFolders(items);
@@ -264,7 +263,7 @@ export function LibraryOverlay({ onClose: _onClose }: { onClose: () => void }) {
   useEffect(() => {
     if (!cwd) return;
     setLoading(true);
-    void invoke<LocalEntry[]>('local_workspace_list', { dirPath: cwd })
+    void safeInvoke<LocalEntry[]>('local_workspace_list', { dirPath: cwd })
       .then((items) => setEntries(Array.isArray(items) ? items : []))
       .catch(() => setEntries([]))
       .finally(() => setLoading(false));
@@ -272,7 +271,7 @@ export function LibraryOverlay({ onClose: _onClose }: { onClose: () => void }) {
 
   const pickFolder = async () => {
     try {
-      const picked = await invoke<string | null>('local_workspace_open_dialog');
+      const picked = await safeInvoke<string | null>('local_workspace_open_dialog');
       if (picked) {
         setCwd(picked);
         setSelectedFile(null);
@@ -290,8 +289,10 @@ export function LibraryOverlay({ onClose: _onClose }: { onClose: () => void }) {
       return;
     }
     try {
-      const content = await invoke<string>('local_workspace_read_file', { filePath: entry.path });
-      setSelectedFile({ path: entry.path, content });
+      const content = await safeInvoke<string>('local_workspace_read_file', { filePath: entry.path });
+      if (content !== null) {
+        setSelectedFile({ path: entry.path, content });
+      }
     } catch {
       // binary or unreadable
     }

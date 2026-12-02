@@ -200,14 +200,14 @@ svg.lucide-loader-2,
   }
 }
 
-/* Dedicated Row-1 CSS Grid title-bar (0..38px) — NEVER overlaps Row-2 panes, titles, or side strips */
+/* Dedicated Row-1 CSS Grid title-bar (0..44px) — symmetrical 12px top & 12px left spacing on 28px sidebar toggle */
 [data-slot='title-bar'] {
   position: fixed !important;
   top: 0 !important;
   left: 0 !important;
   right: 0 !important;
-  height: 38px !important;
-  min-height: 38px !important;
+  height: 44px !important;
+  min-height: 44px !important;
   display: grid !important;
   grid-template-columns: auto minmax(0, 1fr) !important;
   align-items: center !important;
@@ -231,7 +231,34 @@ svg.lucide-loader-2,
   gap: 4px !important;
   width: auto !important;
   min-width: max-content !important;
-  height: 38px !important;
+  height: 44px !important;
+  padding-top: 8px !important;
+  box-sizing: border-box !important;
+}
+
+/* Center the 28px sidebar toggle directly over the 52px icon rail (12 + 14 = 26px) on Windows/Linux/Web */
+:root:not([data-mac]) [data-slot='title-bar-start'] {
+  padding-left: 12px !important;
+}
+
+/* Align Back / Forward cleanly over the contextual sidebar column when the 52px rail is shown */
+@media (min-width: 768px) {
+  :root:not([data-mac]) [data-slot='title-bar-start'] [data-slot='back'] {
+    margin-left: 14px !important;
+  }
+
+  /* Avoid duplicate guest Settings gear right beside the 52px rail's Settings gear */
+  [data-slot='app-rail'] [data-slot='anon-settings'] {
+    display: none !important;
+  }
+}
+
+/* Keep the contextual sidebar sleek and proportional on medium viewports (768px–1120px) */
+@media (min-width: 768px) and (max-width: 1120px) {
+  [data-slot='app-column'] {
+    width: 200px !important;
+    max-width: 200px !important;
+  }
 }
 
 [data-slot='title-bar-main'] {
@@ -239,7 +266,9 @@ svg.lucide-loader-2,
   grid-template-columns: minmax(0, 1fr) auto !important;
   align-items: center !important;
   min-width: 0 !important;
-  height: 38px !important;
+  height: 44px !important;
+  padding-top: 8px !important;
+  box-sizing: border-box !important;
   padding-left: 12px !important;
   padding-right: 10px !important;
 }
@@ -259,7 +288,7 @@ svg.lucide-loader-2,
 .hz-tabs-strip {
   min-width: 0;
   width: 100%;
-  height: 38px;
+  height: 36px;
   display: flex;
   align-items: center;
   gap: 4px;
@@ -417,8 +446,8 @@ svg.lucide-loader-2,
 }
 
 [data-slot='studio-desk'][style*='position: fixed'] {
-  top: 38px !important;
-  height: calc(100vh - 38px) !important;
+  top: 44px !important;
+  height: calc(100vh - 44px) !important;
 }
 
 /* Keep guest sidebar Settings button visible; hide web-only chrome, sidebar Dev Mode pill, and sidebar More trigger */
@@ -631,7 +660,7 @@ svg.lucide-loader-2,
  * ============================================================================ */
 .hz-desktop-shell {
   display: grid;
-  grid-template-rows: 38px minmax(0, 1fr) auto;
+  grid-template-rows: 44px minmax(0, 1fr) auto;
   grid-template-columns: minmax(0, 1fr);
   width: 100vw;
   height: 100vh;
@@ -643,7 +672,7 @@ svg.lucide-loader-2,
 .hz-titlebar-band {
   grid-row: 1;
   grid-column: 1;
-  height: 38px;
+  height: 44px;
   width: 100%;
   background-color: var(--hz-ground, #000000);
 }
@@ -685,12 +714,19 @@ svg.lucide-loader-2,
 }
 
 .hz-desktop-app [data-slot='window'] {
+  position: relative !important;
+  top: auto !important;
   display: grid !important;
   grid-template-rows: minmax(0, 1fr) !important;
   grid-template-columns: minmax(0, 1fr) !important;
   height: 100% !important;
   min-height: 0 !important;
   min-width: 0 !important;
+}
+
+/* Mobile drawer inside Row 2 already sits directly below the 38px Row 1 title-bar */
+.hz-desktop-app [data-slot='drawer'] {
+  top: 0 !important;
 }
 
 /* Stationary top-right icons (SquareMenu, PanelBottom, PanelRight + Maximize2) */
@@ -700,7 +736,7 @@ svg.lucide-loader-2,
   align-items: center;
   justify-self: end;
   gap: 4px;
-  height: 38px;
+  height: 36px;
   pointer-events: auto;
   -webkit-app-region: no-drag;
 }
@@ -762,11 +798,11 @@ svg.lucide-loader-2,
 
 .hz-surface-panel.is-maximized {
   position: fixed;
-  top: 38px;
+  top: 44px;
   right: 0;
   bottom: 0;
   left: 0;
-  height: calc(100vh - 38px);
+  height: calc(100vh - 44px);
   width: 100vw !important;
   max-width: 100vw !important;
   border-left: none;
@@ -2214,4 +2250,18 @@ svg.lucide-loader-2,
   background-color: #161616;
   border-color: rgba(255, 255, 255, 0.08);
   color: rgba(245, 245, 245, 0.72);
+}
+
+/* Clean borderless composer & fully-rounded user message bubbles across Chat, Dev, and Studio */
+[data-slot='composer']:not([data-forgetful]) {
+  border-width: 0 !important;
+  border-color: transparent !important;
+}
+[data-slot='composer-host']::after,
+[data-chat-composer-main-surface='true']::after {
+  border-width: 0 !important;
+  box-shadow: none !important;
+}
+[data-bubble='true'] {
+  border-radius: 9999px !important;
 }

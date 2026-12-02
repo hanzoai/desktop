@@ -6,7 +6,6 @@ import { DEV_MODE_NOTE, useDevMode } from '@hanzo/build/dev-mode';
 import { Button, Kbd, Switch, Text, ToggleGroup, ToggleGroupItem, XStack, YStack } from '@hanzo/ui';
 import { Card, Group, Heading, Row, Settings } from '@hanzo/ui/settings';
 import { ArrowLeft } from '@hanzogui/lucide-icons-2';
-import { invoke } from '@tauri-apps/api/core';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { useCallback, useEffect, useState } from 'react';
 
@@ -452,11 +451,11 @@ export function DesktopSettings({
   const [mining, setMining] = useState<boolean | null>(null);
   useEffect(() => {
     if (!isTauriAvailable()) return;
-    invoke<boolean>('mining_get_enabled').then(setMining, () => setMining(null));
+    safeInvoke<boolean>('mining_get_enabled').then(setMining, () => setMining(null));
   }, []);
   const turnMining = (on: boolean) => {
     setMining(on);
-    invoke('mining_set_enabled', { on }).catch(() => setMining(!on));
+    safeInvoke('mining_set_enabled', { on }).catch(() => setMining(!on));
   };
 
   // Local AI / Tools / ZAP / Machines / Workspaces / Hardware

@@ -101,15 +101,20 @@ pub fn hardware_get_summary() -> HardwareSummary {
         .find(|adapter| adapter.get_info().device_type == wgpu::DeviceType::DiscreteGpu)
         .or_else(|| adapters.first());
 
-    // Treat NVIDIA accelerators as discrete-class even when reported as
-    // integrated (unified memory, e.g. DGX Spark's GB10) so they aren't flagged
-    // as unsupported. Detect via driver presence or any adapter named "nvidia".
+    // Treat NVIDIA unified-memory accelerators (e.g. DGX Spark GB10) and AMD
+    // Strix Halo Radeon 8060S / 8050S unified-memory accelerators as discrete-class
+    // so workstation APUs with >=32 GB unified memory receive Optimal status.
     let nvidia_gpu = has_nvidia_gpu()
         || adapters
             .iter()
             .any(|a| a.get_info().name.to_lowercase().contains("nvidia"));
+    let strix_halo_gpu = adapters.iter().any(|a| {
+        let lower = a.get_info().name.to_lowercase();
+        lower.contains("radeon") && (lower.contains("8060s") || lower.contains("8050s"))
+    });
 
     let discrete_gpu = nvidia_gpu
+        || strix_halo_gpu
         || adapter
             .map(|a| a.get_info().device_type == DeviceType::DiscreteGpu)
             .unwrap_or(false);
