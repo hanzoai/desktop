@@ -31,7 +31,7 @@ env:
 
 jobs:
   meta:
-    runs-on: linux-amd64
+    runs-on: ubuntu-latest
     concurrency:
       group: desktop-release-draft-v${{ inputs.version }}
       cancel-in-progress: false
@@ -241,7 +241,7 @@ jobs:
 
   manifest:
     needs: [meta, macos]
-    runs-on: linux-amd64
+    runs-on: ubuntu-latest
     concurrency:
       group: desktop-release-manifest-v${{ inputs.version }}
       cancel-in-progress: false

@@ -32,7 +32,7 @@ env:
 
 jobs:
   meta:
-    runs-on: linux-amd64
+    runs-on: ubuntu-latest
     concurrency:
       group: desktop-release-draft-v${{ inputs.version }}
       cancel-in-progress: false
@@ -96,9 +96,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { arch: amd64, rpm: x86_64 }
-          - { arch: arm64, rpm: aarch64 }
-    runs-on: heavy-linux-${{ matrix.arch }}
+          - { arch: amd64, rpm: x86_64, runner: ubuntu-latest }
+          - { arch: arm64, rpm: aarch64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 170
     env:
       V: ${{ needs.meta.outputs.version }}
@@ -159,6 +159,9 @@ jobs:
       - name: Bundle
         run: |
           set -euo pipefail
+          if [ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null || echo 0)" = "1" ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
           cd "$RUNNER_TEMP/app-src/desktop"
           unshare -Urm ./scripts/release/overlay.sh "$SYSROOT" pnpm exec tauri bundle --ci --bundles appimage,deb,rpm
 
@@ -218,7 +221,7 @@ jobs:
 
   windows:
     needs: meta
-    runs-on: heavy-linux-amd64
+    runs-on: ubuntu-latest
     timeout-minutes: 170
     env:
       V: ${{ needs.meta.outputs.version }}
@@ -270,6 +273,9 @@ jobs:
       - name: Build
         run: |
           set -euo pipefail
+          if [ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null || echo 0)" = "1" ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
           cd "$RUNNER_TEMP/app-src/desktop"
           unshare -Urm ./scripts/release/overlay.sh -s "$SYSROOT" pnpm exec tauri build --ci --runner cargo-xwin --target "$TRIPLE" --bundles nsis
 
@@ -331,7 +337,7 @@ jobs:
   release:
     needs: [meta, linux, windows]
     if: ${{ !cancelled() && needs.linux.result == 'success' && needs.windows.result == 'success' }}
-    runs-on: linux-amd64
+    runs-on: ubuntu-latest
     concurrency:
       group: desktop-release-manifest-v${{ inputs.version }}
       cancel-in-progress: false

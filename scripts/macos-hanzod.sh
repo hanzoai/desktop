@@ -3,7 +3,7 @@ set -euo pipefail
 
 # The app looks for hanzod next to its own executable. Give Tauri the matching
 # sidecar before it assembles and signs the app, DMG, and updater archive.
-node_release=v1.19.5
+node_release=v1.19.6
 download_url="https://github.com/hanzoai/node/releases/download/$node_release"
 
 fail() {
@@ -12,10 +12,12 @@ fail() {
 }
 
 verify_binary() {
-  local binary=$1
+  local binary=$1 arch
   shift
   [[ -f "$binary" && -x "$binary" ]] || fail "missing executable $binary"
-  lipo "$binary" -verify_arch "$@" || fail "$binary must support $*"
+  for arch in "$@"; do
+    lipo "$binary" -verify_arch "$arch" || fail "$binary must support $*"
+  done
 }
 
 download_binary() {
