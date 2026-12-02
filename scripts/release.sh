@@ -142,7 +142,7 @@ cmd_publish() {
   [ "$missing" -eq 0 ] || exit 1
 
   out=$(mktemp -d)
-  trap 'rm -rf "$out"' EXIT
+  trap 'rm -rf "${out:-}"' EXIT
   withdigest='select(.name != "SHA256SUMS" and .name != "latest.json")'
   for try in $(seq "$tries"); do
     assets=$(release_assets "$rid")
@@ -188,6 +188,7 @@ LIST
   asset_put "$rid" "$out/SHA256SUMS"
   asset_put "$rid" "$out/latest.json"
   echo "latest.json platforms: $(jq -r '.platforms | keys | join(", ")' "$out/latest.json")"
+  rm -rf "$out"
 
   latest="true"; [ "$pre" = "false" ] || latest="false"
   api -X PATCH "$api_base/releases/$rid" -H 'Content-Type: application/json' \
