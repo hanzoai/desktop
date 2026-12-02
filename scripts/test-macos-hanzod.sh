@@ -58,7 +58,8 @@ for target in aarch64-apple-darwin x86_64-apple-darwin universal-apple-darwin; d
     aarch64-apple-darwin) [[ "$(lipo -archs "$src/binaries/hanzod-$target")" == arm64 ]] ;;
     x86_64-apple-darwin) [[ "$(lipo -archs "$src/binaries/hanzod-$target")" == x86_64 ]] ;;
     universal-apple-darwin)
-      lipo "$src/binaries/hanzod-$target" -verify_arch arm64 x86_64
+      lipo "$src/binaries/hanzod-$target" -verify_arch arm64
+      lipo "$src/binaries/hanzod-$target" -verify_arch x86_64
       [[ "$(lipo -archs "$src/binaries/hanzod-aarch64-apple-darwin")" == arm64 ]]
       [[ "$(lipo -archs "$src/binaries/hanzod-x86_64-apple-darwin")" == x86_64 ]]
       ;;
