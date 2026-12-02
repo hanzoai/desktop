@@ -52,10 +52,9 @@ index df06a48..4a786c7 100644
  /** The Betas view rendered inside the app's main pane under /beta. */
  export function BetasPane({ go }) {
 diff --git a/dist/Chat.js b/dist/Chat.js
-index ee5162e..f04683e 100644
 --- a/dist/Chat.js
 +++ b/dist/Chat.js
-@@ -30,7 +30,7 @@ import { Fragment as _Fragment, jsx as _jsx, jsxs as _jsxs } from "react/jsx-run
+@@ -30,7 +30,7 @@
  import { useCallback, useEffect, useMemo, useRef, useState } from "react";
  import { isolate, phrase } from "@hanzo/i18n";
  import { useI18n } from "@hanzo/i18n/react";
@@ -64,7 +63,7 @@ index ee5162e..f04683e 100644
  import { english } from "./say.js";
  import { Prose } from "./Prose.js";
  import { useAgent, useAi, useChat, } from "@hanzo/ai/react";
-@@ -42,7 +42,7 @@ import { Face, brief as roomBrief, join, roleOf, roomTurn, roster as rosterLine,
+@@ -42,7 +42,7 @@
  import { cleanForSpeech, speakAgent } from "./speech.js";
  import { AgentMaker, HOUSE, useAgentShelf, useCrew } from "./crew.js";
  import { called } from "./team.js";
@@ -73,7 +72,7 @@ index ee5162e..f04683e 100644
  import { useMedia } from "@hanzo/gui";
  import { given, tidy } from "./lib/title.js";
  import { useIam, useIamToken } from "@hanzo/iam/react";
-@@ -50,7 +50,7 @@ import { bearer, hasSession, named, org } from "./lib/session.js";
+@@ -50,7 +50,7 @@
  import { api } from "./lib/api.js";
  import { app, dev, go } from "./lib/host.js";
  import { useRooms } from "./host.js";
@@ -82,7 +81,16 @@ index ee5162e..f04683e 100644
  import { LimitedBanner } from "@hanzo/ui/product/LimitedBanner";
  import { WEB } from "./lib/web.js";
  import { useHydrated } from "./lib/hydrated.js";
-@@ -469,9 +469,8 @@ function Carried({ text, attached, reused, onOpen, onSave, }) {
+@@ -76,6 +76,8 @@
+ import { brand } from './where.js';
+ import { BAND, HEAD, INSET, TOUCH_HEAD, inPane } from './ground.js';
+ import { UsageControl } from './Usage.js';
++import { tokenKey } from './lib/tokens.js';
++import { subject as contextSubject } from './lib/session.js';
+ import { shared, useChatPreferences } from './lib/chatPreferences.js';
+ import { handleHint } from './hint.js';
+ // NO REASONING PANEL HERE. Every assistant turn opened a "Thinking" disclosure
+@@ -469,9 +471,8 @@
   * "Schedule this" under a question: the quiet control that opens the dialog
   * which makes the question run itself (Schedule.tsx).
   */
@@ -94,7 +102,7 @@ index ee5162e..f04683e 100644
  }
  /**
   * The conversation. One component for a visitor and for an account.
-@@ -499,7 +498,7 @@ function Thread({ placeholder = message(), initial, anonymous = false, heading,
+@@ -499,7 +500,7 @@
      // THE MODEL AND THE EFFORT are the one choice Chat and Dev share
      // (@hanzo/build `useMind`): the catalog from `GET /v1/models` and what the
      // reader kept, changed from the composer's chip or from Settings.
@@ -103,7 +111,7 @@ index ee5162e..f04683e 100644
      const target = useMemo(() => ({ api: api(), token: bearer, org: org() }), [anonymous]); // eslint-disable-line react-hooks/exhaustive-deps
      // THE PLAN decides what the chip may offer: Free answers from the free lane
      // alone, so it opens there and lists the rest as upgrades (@hanzo/build).
-@@ -702,10 +701,10 @@ function Thread({ placeholder = message(), initial, anonymous = false, heading,
+@@ -702,10 +703,10 @@
      };
      const listed = mind.models;
      const filteredListed = useMemo(() => {
@@ -116,7 +124,7 @@ index ee5162e..f04683e 100644
      const models = useMemo(() => filteredListed.filter(chats), [filteredListed]);
      // EVERY MODEL THE GATEWAY LISTS is offered here, through the one picker, and
      // read from the catalog's own fields (`parseModels`): its class, its family.
-@@ -717,7 +716,7 @@ function Thread({ placeholder = message(), initial, anonymous = false, heading,
+@@ -717,7 +718,7 @@
      const wanted = mind.model;
      // A model the catalog lists is sent as picked, whatever it answers with; only
      // a name the catalog does not list falls to one that converses (`served`).
@@ -125,7 +133,7 @@ index ee5162e..f04683e 100644
      const model = persona?.model || (rowOf(sent) ? sent : served(models, sent));
      // THE PLAN'S USAGE (lib/limits.ts), kept current by every chat answer's
      // headers and read again whenever a send settles, below. The room draws no
-@@ -726,8 +725,6 @@ function Thread({ placeholder = message(), initial, anonymous = false, heading,
+@@ -726,8 +727,6 @@
      // a refusal.
      const held = paidPlan(limits);
      const pause = notice && (notice.fallback || notice.refused) ? notice : null;
@@ -134,7 +142,7 @@ index ee5162e..f04683e 100644
      // EVERY MODEL IS CHOSEN, never asked for: one the plan does not cover still
      // picks, and the gateway answers it with the policy's refusal or from Enso,
      // which the room then shows. A turn the gateway refuses `plan_required`
-@@ -757,12 +754,32 @@ function Thread({ placeholder = message(), initial, anonymous = false, heading,
+@@ -757,12 +756,32 @@
          },
          ...(open ? { thread: open } : {}),
          onError: (e) => {
@@ -168,7 +176,7 @@ index ee5162e..f04683e 100644
      // Threads THIS pane opened by writing them. Their transcript is already on
      // the screen — it is what was just said — so the restore below has nothing to
      // fetch for one, and fetching anyway would race a live conversation to
-@@ -883,7 +900,7 @@ function Thread({ placeholder = message(), initial, anonymous = false, heading,
+@@ -883,7 +902,7 @@
      // identity changes on every `setMessages` — `useChat` closes over `messages` —
      // so an effect depending on it re-runs after each streamed token.
      const latest = useRef(send);
@@ -177,7 +185,7 @@ index ee5162e..f04683e 100644
      // THE COMPOSER'S DRAFT IS HELD HERE, so an arriving question can be typed into
      // it. `Chat` owns a draft of its own and spreads `composer` after it, so
      // passing value/onChange/onSend takes that ownership over rather than fighting
-@@ -958,7 +975,10 @@ function Thread({ placeholder = message(), initial, anonymous = false, heading,
+@@ -958,7 +977,10 @@
          if (queued === null || resolving)
              return;
          setQueued(null);
@@ -189,7 +197,7 @@ index ee5162e..f04683e 100644
      }, [queued, resolving]);
      const streaming = useRef(false);
      streaming.current = chat.streaming;
-@@ -1019,8 +1039,8 @@ function Thread({ placeholder = message(), initial, anonymous = false, heading,
+@@ -1019,8 +1041,8 @@
       * it leaves its place in the thread and is asked at the end, so it is asked
       * once and not twice.
       */
@@ -200,7 +208,7 @@ index ee5162e..f04683e 100644
              return;
          // Activation: the first question this browser asks (a retry is not one).
          if (!again)
-@@ -1032,10 +1052,10 @@ function Thread({ placeholder = message(), initial, anonymous = false, heading,
+@@ -1032,10 +1054,10 @@
                      const { [again]: _gone, ...rest } = all;
                      return rest;
                  });
@@ -213,7 +221,7 @@ index ee5162e..f04683e 100644
      }, []);
      // THE WAYS PAST A PAUSE, as the server sends them. A page opens; Continue
      // with credits turns the org's choice on and asks the last question again on
-@@ -1044,14 +1064,26 @@ function Thread({ placeholder = message(), initial, anonymous = false, heading,
+@@ -1044,14 +1066,26 @@
      const [actWrong, setActWrong] = useState("");
      const act = useCallback((a) => {
          setActWrong("");
@@ -242,7 +250,7 @@ index ee5162e..f04683e 100644
              return;
          }
          setCreditsAfterAllowance(true)
-@@ -1067,7 +1099,7 @@ function Thread({ placeholder = message(), initial, anonymous = false, heading,
+@@ -1067,7 +1101,7 @@
      }, 
      // `mind.pick` is rebuilt each render; the handler follows it.
      // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -251,7 +259,25 @@ index ee5162e..f04683e 100644
      // A TURN THAT NEVER SPEAKS IS STOPPED. A stream that stays open with nothing
      // in it would leave a Stop button and no answer for as long as the upstream
      // holds the connection; after `STALL` it is ended and its question is said to
-@@ -1255,6 +1287,25 @@ function Thread({ placeholder = message(), initial, anonymous = false, heading,
+@@ -1139,6 +1173,17 @@
+     // brief in the transcript as though somebody had typed it, and would make a
+     // room nobody has spoken in look like a conversation already under way.
+     const said = useMemo(() => chat.messages.filter((m) => m.role !== "system"), [chat.messages]);
++    // The desktop host receives live context through an optional counts-only bridge.
++    // Web hosts do not install it. The host reduces input immediately, never persists it.
++    const desktopCapacity = rowOf(model)?.context_window;
++    const desktopTools = !anonymous && house(rowOf(model)?.family) ? WEB : undefined;
++    useEffect(() => {
++        window.__HANZO_DESKTOP_CONTEXT__?.({ model, window: desktopCapacity,
++            messages: chat.messages, draft, tools: desktopTools,
++            key: tokenKey(org(), model, chat.messages, contextSubject() ?? '') });
++    }, [model, desktopCapacity, chat.messages, draft, desktopTools]);
++    useEffect(() => () => window.__HANZO_DESKTOP_CONTEXT__?.(null), []);
++
+     const currentThread = useMemo(() => {
+         const firstText = said[0]?.content;
+         const initialText = typeof firstText === "string" ? firstText : Array.isArray(firstText) ? firstText[0]?.text : "";
+@@ -1255,6 +1300,25 @@
                      setPreparing(t("Uploading {files}", { files: names(holding, t) }));
                  const landedFiles = (await Promise.all(holding.map(landed))).filter((f) => !!f);
                  spend(at);
@@ -277,7 +303,7 @@ index ee5162e..f04683e 100644
                  const attached = landedFiles.map(refOf);
                  const reused = earlier.filter((f) => !attached.some((a) => a.id === f.id));
                  const all = [...attached, ...reused];
-@@ -1317,15 +1368,18 @@ function Thread({ placeholder = message(), initial, anonymous = false, heading,
+@@ -1317,15 +1381,18 @@
      const failure = (question) => {
          const failed = failures[question.id];
          const text = words(question.content);
@@ -299,7 +325,7 @@ index ee5162e..f04683e 100644
          const said = !failed
              ? t("No answer came back for this question.")
              : failed.stalled
-@@ -1333,7 +1387,7 @@ function Thread({ placeholder = message(), initial, anonymous = false, heading,
+@@ -1333,7 +1400,7 @@
                  : failed.empty
                      ? t("{model} answered with nothing.", { model: nameOf(model, listed) })
                      : bill
@@ -308,7 +334,7 @@ index ee5162e..f04683e 100644
                          : resign
                              ? t(anonymous
                                  ? "Sign in to ask this."
-@@ -1341,13 +1395,13 @@ function Thread({ placeholder = message(), initial, anonymous = false, heading,
+@@ -1341,13 +1408,13 @@
                              : how?.provider
                                  ? t("{model} is unavailable right now.", { model: familyOf(model) || nameOf(model, listed) })
                                  : plainly(wrong, t("this conversation"), t);
@@ -324,7 +350,7 @@ index ee5162e..f04683e 100644
      };
      // Dev, from the Summary's Create file or site: a move inside the app where the
      // host's app reads the path (hanzo.ai), else Dev on hanzo.ai, as the shell's
-@@ -1417,7 +1471,7 @@ function Thread({ placeholder = message(), initial, anonymous = false, heading,
+@@ -1417,7 +1484,7 @@
          },
          // WHAT GOES WITH THE MESSAGE, above the frame and at its width: the
          // pause and its ways past, one chip a file, and talk mode's words.
@@ -333,7 +359,7 @@ index ee5162e..f04683e 100644
                          ? worded(talk.refusal)
                          : talk.reply
                              ? `Hanzo: ${talk.reply}`
-@@ -1476,7 +1530,7 @@ function Thread({ placeholder = message(), initial, anonymous = false, heading,
+@@ -1476,7 +1543,7 @@
          // Chat keeps to the effort alone until the person asks for more: the family chips, the mode.
          chips: anonymous ? undefined : families,
          defaults: { chips: false, mode: false },
@@ -342,7 +368,7 @@ index ee5162e..f04683e 100644
          limits,
          onUpgrade: (id) => setAsk({ model: nameOf(id, listed) }),
          voice,
-@@ -1530,10 +1584,10 @@ function Thread({ placeholder = message(), initial, anonymous = false, heading,
+@@ -1530,10 +1597,10 @@
                          setPlan(null);
                  }, prompt: plan ?? "", model: model, models: models.map((m) => ({ id: m.id, name: nameOf(m.id, listed) })) }), dragging ? (_jsx(YStack, { "aria-hidden": true, position: "absolute", t: 0, r: 0, b: 0, l: 0, z: 10, items: "center", justify: "center", bg: "var(--surface-scrim)", borderWidth: 2, borderStyle: "dashed", borderColor: "$borderColor", rounded: "var(--pane-round)", pointerEvents: "none", children: _jsxs(XStack, { items: "center", gap: "$2", px: "$4", py: "$2.5", rounded: "$10", bg: "$background", borderWidth: 1, borderColor: "$borderColor", children: [_jsx(Paperclip, { size: 15, "aria-hidden": true }), _jsx(Text, { fontSize: "$4", color: "$ink", children: t("Drop files to attach") })] }) })) : null, _jsxs(XStack, { "data-slot": "conversation-head", 
                  // On the rail's line from a tablet up (HEAD, less the pane's edge); a phone's own bar is BAND.
@@ -355,7 +381,7 @@ index ee5162e..f04683e 100644
                      // WHILE NOTHING HAS BEEN SAID, from a tablet up, the opening and the
                      // composer are one pair centred in the pane (`center`: rows `1fr auto auto
                      // 1fr`), so the heading reads close above the field and nothing stands at
-@@ -1555,8 +1609,7 @@ function Thread({ placeholder = message(), initial, anonymous = false, heading,
+@@ -1555,8 +1622,7 @@
                          // A QUESTION THAT CARRIED PICTURES draws them beside its words.
                          if (turn.role === "user" && Array.isArray(turn.content)) {
                              const parts = partsOf(turn.content);
@@ -365,7 +391,7 @@ index ee5162e..f04683e 100644
                          }
                          const said = typeof turn.content === "string" ? turn.content : "";
                          // A QUESTION THAT CARRIED FILES draws its words and the files' chips;
-@@ -1564,7 +1617,7 @@ function Thread({ placeholder = message(), initial, anonymous = false, heading,
+@@ -1564,7 +1630,7 @@
                          if (turn.role === "user" && said) {
                              const read = told(said);
                              if (read.carried)
@@ -374,7 +400,7 @@ index ee5162e..f04683e 100644
                          }
                          // WHILE THE ANSWER HAS NO WORDS YET: who is answering (the agents the
                          // question addresses, or the whole room when it names nobody), and the
-@@ -1598,7 +1651,7 @@ function Thread({ placeholder = message(), initial, anonymous = false, heading,
+@@ -1598,7 +1664,7 @@
                                  : [];
                              return (_jsxs(YStack, { gap: "$3", children: [parts.map((part, i) => (_jsxs(YStack, { gap: "$1", children: [part.who ? (_jsxs(XStack, { items: "center", gap: "$2", children: [_jsx(Face, { src: faces[part.who]?.avatar, emoji: faces[part.who]?.emoji, name: part.who, size: 20 }), _jsx(Text, { fontSize: "$2", fontWeight: "600", color: "$ink", children: part.who })] })) : null, _jsx(Prose, { text: part.text }), part.text ? _jsx(Reply, { text: part.text, listen: listen(part.who ?? withWhom ?? undefined), onOpen: opener(part.text) }) : null] }, i))), silent.length ? (_jsx(Text, { fontSize: "$2", color: "$soft", children: t("No answer from {names} in this reply.", { names: join(silent, t) }) })) : null, byline(turn.id)] }));
                          }
@@ -383,13 +409,14 @@ index ee5162e..f04683e 100644
                      }, 
                      // The page's ONE heading, and it belongs to the empty transcript rather
                      // than to a signed-out branch — the branch is gone, and the heading went
-@@ -1608,5 +1661,5 @@ function Thread({ placeholder = message(), initial, anonymous = false, heading,
+@@ -1608,5 +1674,5 @@
                      empty: heading === null ? undefined : (_jsxs(YStack, { "data-slot": "opening", items: "center", justify: "flex-end", width: "100%", height: "100%", pt: "$6", pb: "$2", children: [room.length > 1 ? (_jsx(XStack, { items: "center", justify: "center", mb: "$4", children: room.map((name, i) => (_jsx(Box, { marginInlineStart: i ? -16 : 0, rounded: 40, borderWidth: 2, borderColor: "$background", z: room.length - i, children: _jsx(Face, { src: faces[name]?.avatar, emoji: faces[name]?.emoji, name: name, size: 72 }) }, name))) })) : portrait ? (_jsx(Box, { width: 160, height: 160, rounded: 24, overflow: "hidden", borderWidth: 2, borderColor: "var(--white-15)", boxShadow: "0 10px 24px color-mix(in srgb, var(--pure-black) 70%, transparent)", mb: "$4", bg: "var(--neutral-900)", children: _jsx(View, { render: _jsx("img", { src: portrait, alt: withWhom }), width: "100%", height: "100%", objectFit: "cover" }) })) : null, room.length === 1 && !portrait ? (_jsx(Box, { mb: "$3", children: _jsx(Face, { emoji: mate?.emoji ?? persona?.emoji, name: withWhom, size: 72 }) })) : null, _jsx(Text, { render: "h1", fontSize: "$7", lineHeight: "$7", fontWeight: "700", color: "$ink", text: "center", mb: "$1", children: join(room, t) || heading || (firstName ? t("What’s up, {name}?", { name: firstName }) : t("What’s up?")) }), room.length === 1 && (mate?.description ?? persona?.description) ? (_jsx(Text, { fontSize: "$3", color: "$soft", text: "center", maxW: 500, mb: "$4", lineHeight: "$4", children: mate?.description ?? persona?.description })) : null] })), 
                      // The transcript reads at the same measure. `Thread` defaults to 768
                      // itself; handing it the column here is what lets Width reach it.
 -                    column: { maxW: MEASURE }, composer: composer }) }), _jsx(AgentMaker, {}), carry.dialog, _jsx(Upgrade, { ask: ask, onClose: () => setAsk(null) })] }));
+-}
 +                    column: { maxW: MEASURE }, composer: composer }) }), _jsx(AgentMaker, {}), carry.dialog, _jsx(Upgrade, { ask: ask, onClose: () => setAsk(null) }), _jsx(VisuallyHidden, { role: "status", "aria-live": "polite", "data-slot": "limited-said", children: _jsx(Text, { children: banner?.message ?? "" }) })] }));
- }
++}
 diff --git a/dist/Column.js b/dist/Column.js
 index 43c949a..0a6c0db 100644
 --- a/dist/Column.js

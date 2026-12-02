@@ -1,212 +1,265 @@
-/*
- * THE WINDOW'S OWN SKIN, on top of @hanzo/app's frame.
- *
- * @hanzo/app draws hanzo.ai's frame: the rail and the sidebar stand on the
- * window's floor and the stage is the one raised card. A window is not a page.
- *
- * Here the window is cut in two: the SIDEBAR — the rail and the list, one
- * lighter surface that runs the window's full height, from the traffic lights
- * to the foot — and the CHAT, the darker ground it sits beside. Neither is a
- * card: no corner, no drop, no gutter between them, only the hairline at their
- * seam. The composer is the one surface set ON the chat.
- *
- * `html:root` rather than `:root`: @hanzo/app hoists its tokens into a <style>
- * it appends at runtime, after this sheet, so an equal selector would lose on
- * order alone. One extra type selector wins on specificity instead.
- */
+/* Desktop frame: black chrome with one inset, rounded content body. */
 html:root {
-  /* The chat's ground: the window's own colour, dark. */
-  --pane-floor: #0a0a0a;
-  --pane-fill: transparent;
-  --pane-edge: transparent;
+  --pane-floor: #050505;
+  --pane-fill: #111111;
+  --pane-edge: rgb(255 255 255 / 0.08);
   --pane-ground: none;
-
-  /* The sidebar: one rung up from the chat, the same in every mode. */
-  --desk-panel: #161616;
-  --desk-panel-lit: none;
-  --desk-panel-edge: rgb(255 255 255 / 0.055);
-
-  /* A surface inside the chat (Dev's run, Studio's places): the chat's own
-     black, told apart by its hairline rather than by a lighter fill. */
-  --desk-surface: var(--pane-floor);
+  --pane-round: 18px;
+  --pane-gap: 10px;
+  --desk-panel: #080808;
+  --desk-panel-edge: rgb(255 255 255 / 0.08);
+  --desk-surface: #151515;
 }
-
-/* THE WINDOW has no lamp: its bar and its conversation are the same ground. */
+html.light:root {
+  --pane-floor: #ededed;
+  --pane-fill: #fafafa;
+  --pane-edge: rgb(0 0 0 / 0.1);
+  --desk-panel: #ededed;
+  --desk-panel-edge: rgb(0 0 0 / 0.1);
+  --desk-surface: #f2f2f2;
+}
 [data-slot='window'] {
   background-image: none !important;
 }
-
-/* THE STAGE IS NOT A PANEL. The conversation runs from the bar to the window's
-   foot: no fill, no corner, no edge, no drop. */
-[data-slot='pane'],
-[data-slot='side'] {
-  background-color: transparent !important;
-  background-image: none !important;
-  border: 0 !important;
-  border-radius: 0 !important;
-  box-shadow: none !important;
-}
-
-/* THE TITLE BAR rides above the two grounds so its marks stay on the sidebar
-   where the sidebar reaches up behind them. Its own background passes clicks
-   through; the navigation and the drag field opt back in, and the drag field
-   stops short of the chat marks at its right end.
-   33px height places the bar's center at y = 16.5px — exact horizontal alignment
-   with macOS's native traffic lights (y = 10..23, cy = 16.5px) and the right-side
-   conversation controls. */
 [data-slot='title-bar'] {
-  position: relative;
-  z-index: 2;
-  height: 33px !important;
-  min-height: 33px !important;
-  pointer-events: none;
+  height: 40px !important;
+  min-height: 40px !important;
 }
-
-[data-slot='title-bar'] > * {
-  pointer-events: auto;
-}
-
 [data-slot='title-bar'] [data-slot='sidebar-toggle'],
 [data-slot='title-bar'] [data-slot='back'],
 [data-slot='title-bar'] [data-slot='forward'] {
   width: 28px !important;
   height: 28px !important;
 }
-
-[data-slot='title-bar'] > :nth-child(5) {
-  margin-inline-end: 136px;
-}
-
-/* THE SIDEBAR, full height. Its own box is the list column; the shadows paint
-   the same colour the 33px the title bar takes above it and the 12px the frame
-   pads below, so one surface runs from the window's top edge to its foot
-   without touching the grid. There is no rule between the rail and the list,
-   nor between the list and the chat: the change of ground is the only seam. */
 [data-slot='rail'],
 [data-slot='app-column'] {
-  background-color: var(--desk-panel) !important;
-  background-image: none !important;
-  box-shadow: 0 -33px 0 0 var(--desk-panel), 0 12px 0 0 var(--desk-panel);
+  background: var(--desk-panel) !important;
+  border: 0 !important;
+  box-shadow: none !important;
 }
-
 [data-slot='rail'] {
   width: 48px !important;
-  padding-top: 2px !important;
-  padding-bottom: 0 !important;
-  gap: 5px !important;
+  padding-top: 4px !important;
+  gap: 4px !important;
 }
-
 [data-slot='app-column'] {
   width: var(--span) !important;
   height: 100% !important;
   margin: 0 !important;
-  /* Extra breathing room on both sides of the sidebar list. */
-  padding-inline: 12px !important;
-  border: 0 !important;
+  padding-inline: 10px !important;
   border-radius: 0 !important;
 }
-
 [data-slot='app-rail'] {
   padding-inline: 6px !important;
-  padding-top: 0 !important;
-  padding-bottom: 10px !important;
+  padding-block: 0 8px !important;
   gap: 4px !important;
 }
-
 [data-slot='app-head'] {
-  height: 38px !important;
-  min-height: 38px !important;
-  margin-bottom: 2px !important;
+  height: 40px !important;
+  min-height: 40px !important;
 }
-
-/* Hide unverified Google Workspace onboarding prompt on desktop. */
 [data-slot='setup-workspace'] {
   display: none !important;
 }
-
-/* THE SETUP CARD'S HEADING is a sentence, not a label: in a column this narrow
-   a longer wording wraps rather than ending in an ellipsis. Its own padding
-   leaves the English heading on one line. */
 [data-slot='setup'] {
   padding-inline: 12px !important;
 }
-
 [data-slot='setup'] .is_SizableText {
   white-space: normal !important;
-  overflow: visible !important;
-  text-overflow: clip !important;
 }
-
-[data-slot='setup'] > :first-child .is_SizableText {
-  font-size: 12px !important;
-  white-space: nowrap !important;
-}
-
-/* THE CHAT'S MARKS stand in the window's bar, on the same line as Back,
-   Forward and macOS's controls (cy = 16.5px). The conversation keeps its own
-   head for the title and the people in the room. */
-[data-slot='conversation-controls'] {
-  position: absolute;
-  top: -33px !important;
-  right: 0;
-  z-index: 3;
-  height: 33px !important;
-  margin-top: 0;
-  padding-inline-end: 12px;
-  align-items: center !important;
-}
-
-/* Its room lifts those marks over the bar's drag field, without putting the
-   conversation itself in the bar's way. */
-[data-slot='chat-room'] {
-  z-index: 3;
-}
-
-/* THE GUEST / USER ACCOUNT sits slightly lower at the foot of the left rail,
-   level with the bottom edge of the sidebar setup card. */
-[data-slot='rail'] [data-slot='me'] {
-  border-radius: 12px;
-  margin-bottom: -5px !important;
-}
-
-[data-slot='rail'] [data-slot='me'] > div {
-  width: 36px !important;
-  height: 36px !important;
-  border: 0 !important;
-  background-color: transparent !important;
-}
-
-[data-slot='rail'] [data-slot='me'] [data-slot='sizable-text'] {
-  color: var(--quiet) !important;
-  font-size: 16px !important;
-}
-
-/* The pane's backdrop creates a stacking context; lift it with its room so the
-   marks it carries into the bar remain clickable above the bar's drag field.
-   Chat has no card to clip, so those marks may escape its head into the bar. */
-[data-slot='pane'] {
-  position: relative;
-  z-index: 3;
-}
-
-[data-slot='pane']:has(> [data-slot='chat-room']) {
-  overflow: visible !important;
-}
-
-/* THE COMPOSER: a shade of the sidebar's, darker than its ground. */
-html [data-slot='pane'] [data-slot='composer'] {
-  background-color: rgb(255 255 255 / 0.06) !important;
-}
-
-/* A pane lying inside the stage (Dev's run, Studio's places) is the chat's own
-   black, told apart by its hairline. */
-[data-slot='pane'] [data-slot='pane'],
-[data-slot='pane'] [data-slot='side'],
-[data-slot='side'] [data-slot='pane'],
-[data-slot='side'] [data-slot='side'] {
-  background-color: var(--desk-surface) !important;
+[data-slot='pane'],
+[data-slot='side'] {
+  background-color: var(--pane-fill) !important;
   background-image: none !important;
-  border: 1px solid var(--desk-panel-edge) !important;
+  border: 1px solid var(--pane-edge) !important;
   border-radius: var(--pane-round) !important;
+  box-shadow: 0 4px 24px rgb(0 0 0 / 0.12) !important;
+}
+[data-slot='pane']:has(> [data-slot='chat-room']) {
+  overflow: hidden !important;
+}
+[data-slot='conversation-head'] {
+  min-height: 48px !important;
+  border-bottom: 1px solid var(--pane-edge);
+}
+[data-slot='conversation-controls'] {
+  position: relative;
+  top: auto;
+  margin-left: auto;
+}
+html [data-slot='pane'] [data-slot='composer'] {
+  background-color: var(--desk-surface) !important;
+  border: 1px solid var(--pane-edge) !important;
+  border-radius: 16px !important;
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.12);
+}
+[data-slot='composer']:focus-within {
+  outline: 1px solid #737373;
+  outline-offset: 2px;
+}
+[data-slot='composer-shell'] {
+  max-width: min(800px, calc(100% - 40px)) !important;
+}
+[data-slot='pane'] [data-slot='pane'],
+[data-slot='pane'] [data-slot='side'] {
+  background-color: var(--desk-surface) !important;
   box-shadow: none !important;
+}
+.desktop-workbench {
+  display: flex;
+  height: 100%;
+  width: 100%;
+  min-width: 0;
+  background: var(--pane-floor);
+}
+.desktop-app {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+}
+.desktop-inspector {
+  box-sizing: border-box;
+  width: 304px;
+  flex: 0 0 304px;
+  margin: 40px 10px 10px 0;
+  background: var(--pane-fill);
+  border: 1px solid var(--pane-edge);
+  border-radius: 18px;
+  color: var(--ink, #eee);
+  font:
+    13px/1.5 system-ui,
+    sans-serif;
+  overflow: auto;
+}
+.desktop-inspector header,
+.desktop-inspector section {
+  padding: 16px;
+  border-bottom: 1px solid var(--pane-edge);
+}
+.desktop-inspector header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding-block: 12px;
+}
+.desktop-inspector h2,
+.desktop-inspector h3 {
+  font-size: 13px;
+  font-weight: 600;
+  margin: 0 0 12px;
+}
+.desktop-inspector h2 {
+  margin: 0;
+}
+.desktop-inspector p {
+  margin: 8px 0;
+}
+.desktop-inspector .muted {
+  color: var(--soft, #999);
+  font-size: 12px;
+}
+.desktop-inspector .metric {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 9px 0;
+  font-variant-numeric: tabular-nums;
+}
+.desktop-inspector .metric span:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.desktop-inspector .metric span:last-child {
+  flex-shrink: 0;
+}
+.desktop-inspector progress {
+  accent-color: #aaa;
+  width: 100%;
+  height: 5px;
+  display: block;
+  margin: 12px 0;
+}
+.desktop-inspector button,
+.desktop-inspector select,
+.desktop-inspector-toggle {
+  font: inherit;
+  color: inherit;
+  background: var(--desk-surface);
+  border: 1px solid var(--pane-edge);
+  border-radius: 8px;
+  padding: 7px 10px;
+  cursor: pointer;
+}
+.desktop-inspector button:hover,
+.desktop-inspector-toggle:hover {
+  background: #303030;
+  color: #fff;
+}
+.desktop-inspector button:focus-visible,
+.desktop-inspector select:focus-visible,
+.desktop-inspector-toggle:focus-visible {
+  outline: 2px solid #999;
+  outline-offset: 2px;
+}
+.desktop-inspector button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.desktop-inspector select {
+  width: 100%;
+  margin-block: 8px;
+}
+.desktop-inspector pre {
+  font:
+    12px/1.8 ui-monospace,
+    monospace;
+  white-space: pre-wrap;
+  background: var(--desk-surface);
+  border-radius: 8px;
+  padding: 10px;
+}
+.desktop-inspector .actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+.desktop-inspector [role='alert'] {
+  color: #fca5a5;
+}
+.desktop-inspector-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 28px;
+  padding: 0;
+  margin-right: 8px;
+}
+.desktop-inspector-toggle[aria-expanded='true'] {
+  background: #303030;
+  color: #fff;
+}
+@media (max-width: 1050px) {
+  .desktop-inspector {
+    position: fixed;
+    right: 0;
+    top: 0;
+    bottom: 0;
+    z-index: 20;
+    box-shadow: -12px 0 40px rgb(0 0 0 / 0.4);
+    width: min(320px, calc(100vw - 20px));
+  }
+}
+@media (max-width: 767px) {
+  html:root {
+    --pane-round: 12px;
+  }
+  [data-slot='composer-shell'] {
+    max-width: calc(100% - 24px) !important;
+  }
+  [data-slot='conversation-head'] {
+    min-height: 44px !important;
+  }
 }

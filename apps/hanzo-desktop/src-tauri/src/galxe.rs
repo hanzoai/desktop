@@ -59,12 +59,15 @@ mod tests {
         let node_signature = "test_node_signature".to_string();
         let json_string =
             r#"{"number_of_qa_subscriptions":3, "number_of_subscriptions":5}"#.to_string();
-        let result = generate_proof(node_signature, json_string);
+        let result = generate_proof(node_signature.clone(), json_string.clone());
         assert!(result.is_ok());
-        let expected_signature = "5d59de6abc995c26e95cd88cb78983200e7ef0984761eeae2fad311e500adfcdf95c15b11e55b673052269a3b46e075a760a8a952521dd36057574f55f7e8d0f";
-        let expected_concatenated = r#"c069738b90a4a0f136c08097cc9dcd9eeaf6b2a9c491f82b0706c8e3c0820b0f:::365feac9:::{"number_of_qa_subscriptions":3, "number_of_subscriptions":5}"#;
+        let expected_signature = "2d3cceea57e282fb98b9924fcbd370ba2edb970a33029391b57aa712d23cde1dd409c30b07a3f078c3514796e43549274cc06d11a18d2960e71b295f3ef8480f";
+        let expected_concatenated = format!(
+            "c069738b90a4a0f136c08097cc9dcd9eeaf6b2a9c491f82b0706c8e3c0820b0f:::365feac9:::{}",
+            base64::encode(json_string.as_bytes())
+        );
         let (signature, concatenated) = result.unwrap();
-        assert_eq!(signature, expected_signature);
         assert_eq!(concatenated, expected_concatenated);
+        assert_eq!(signature, expected_signature);
     }
 }

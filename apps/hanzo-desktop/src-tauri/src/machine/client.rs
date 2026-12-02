@@ -63,10 +63,24 @@ impl MachinedClient {
     }
 
     pub async fn health(&self) -> Result<Health, MachinedError> {
+        #[cfg(not(unix))]
+        if std::env::var("HANZO_MACHINED_ADDR").ok().filter(|s| !s.is_empty()).is_none() {
+            let vm_ok = dirs::home_dir()
+                .map(|h| h.join(".local").join("bin").join("hanzo-vm.exe").is_file())
+                .unwrap_or(false);
+            return Ok(Health {
+                ok: vm_ok,
+                version: if vm_ok { "hanzo-vm-windows".into() } else { "offline".into() },
+            });
+        }
         self.get_json("/v1/health").await
     }
 
     pub async fn list(&self) -> Result<Vec<Machine>, MachinedError> {
+        #[cfg(not(unix))]
+        if std::env::var("HANZO_MACHINED_ADDR").ok().filter(|s| !s.is_empty()).is_none() {
+            return Ok(Vec::new());
+        }
         self.get_json("/v1/machines").await
     }
 
@@ -199,17 +213,38 @@ impl MachinedClient {
     #[cfg(not(unix))]
     async fn raw_request(
         &self,
-        _method: Method,
-        _path: &str,
-        _body: Option<Bytes>,
+        method: Method,
+        path: &str,
+        body: Option<Bytes>,
     ) -> Result<Response<Incoming>, MachinedError> {
-        Err(MachinedError::Connect {
-            path: self.socket.clone(),
-            source: std::io::Error::new(
-                std::io::ErrorKind::Unsupported,
-                "hanzo-machined UNIX socket is not supported on Windows",
-            ),
-        })
+        let addr = std::env::var("HANZO_MACHINED_ADDR")
+            .ok()
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "127.0.0.1:4190".to_string());
+        let stream = tokio::net::TcpStream::connect(&addr)
+            .await
+            .map_err(|e| MachinedError::Connect { path: PathBuf::from(&addr), source: e })?;
+        let io = TokioIo::new(stream);
+        let (mut sender, conn) = http1::handshake(io)
+            .await
+            .map_err(MachinedError::Handshake)?;
+
+        tokio::spawn(async move {
+            let _ = conn.await;
+        });
+
+        let req_body = body.unwrap_or_default();
+        let mut builder = Request::builder()
+            .method(method)
+            .uri(path)
+            .header(hyper::header::HOST, "machined.local")
+            .header(hyper::header::ACCEPT, "application/json");
+        if !req_body.is_empty() {
+            builder = builder.header(hyper::header::CONTENT_TYPE, "application/json");
+        }
+        let req = builder.body(Full::new(req_body))?;
+        let res = sender.send_request(req).await.map_err(MachinedError::Send)?;
+        Ok(res)
     }
 }
 

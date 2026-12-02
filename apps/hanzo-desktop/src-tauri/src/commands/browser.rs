@@ -8,12 +8,15 @@
 //! answer is UTF-8 JSON text, or `ERR:<why>` when the browser refused.
 
 use std::collections::{BTreeMap, HashMap};
+#[cfg(unix)]
 use std::sync::OnceLock;
+#[cfg(unix)]
 use std::time::Duration;
 
 use serde::Serialize;
 use serde_json::Value;
 
+#[cfg(unix)]
 const BROWSER: &str = "browser/";
 
 const UNPAIRED: &str =
@@ -27,6 +30,7 @@ pub struct Browser {
 }
 
 /// This process's seat on the router, taken on first use.
+#[cfg(unix)]
 fn node() -> &'static zapd::Node {
     static NODE: OnceLock<zapd::Node> = OnceLock::new();
     NODE.get_or_init(|| {
@@ -40,6 +44,7 @@ fn node() -> &'static zapd::Node {
 }
 
 /// The browsers registered on this user's router.
+#[cfg(unix)]
 #[tauri::command]
 pub async fn browsers() -> Result<Vec<Browser>, String> {
     let nodes = node()
@@ -57,7 +62,14 @@ pub async fn browsers() -> Result<Vec<Browser>, String> {
         .collect())
 }
 
+#[cfg(not(unix))]
+#[tauri::command]
+pub async fn browsers() -> Result<Vec<Browser>, String> {
+    Ok(Vec::new())
+}
+
 /// Run `method` with `params` on the first registered browser.
+#[cfg(unix)]
 #[tauri::command]
 pub async fn browser(method: String, params: HashMap<String, String>) -> Result<Value, String> {
     let to = browsers().await?.into_iter().next().ok_or(UNPAIRED)?.id;
@@ -72,9 +84,16 @@ pub async fn browser(method: String, params: HashMap<String, String>) -> Result<
     Ok(serde_json::from_str(&text).unwrap_or_else(|_| Value::String(text.into_owned())))
 }
 
+#[cfg(not(unix))]
+#[tauri::command]
+pub async fn browser(_method: String, _params: HashMap<String, String>) -> Result<Value, String> {
+    Err(UNPAIRED.to_string())
+}
+
 /// The command body the extension's `decodeCmd` reads, little-endian:
 /// method (u16 len + bytes), u16 param count, then each param as key
 /// (u16 len + bytes) and value (u32 len + bytes).
+#[cfg_attr(not(unix), allow(dead_code))]
 fn encode(method: &str, params: &HashMap<String, String>) -> Vec<u8> {
     let mut b = Vec::new();
     put(&mut b, method);
@@ -92,7 +111,7 @@ fn put(b: &mut Vec<u8>, s: &str) {
     b.extend_from_slice(s.as_bytes());
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use std::io::Write;
     use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};

@@ -1,8 +1,16 @@
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use serde::{Deserialize, Serialize};
 use tauri_plugin_dialog::DialogExt;
+use tokio::process::Command;
+
+#[cfg(windows)]
+fn hide_console(cmd: &mut Command) {
+    cmd.creation_flags(0x0800_0000);
+}
+
+#[cfg(not(windows))]
+fn hide_console(_cmd: &mut Command) {}
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct LocalEntry {
@@ -85,11 +93,14 @@ pub async fn local_workspace_clone_repo(repo: String, target_dir: Option<String>
         let _ = fs::create_dir_all(parent);
     }
 
-    let output = Command::new("git")
+    let mut git_cmd = Command::new("git");
+    hide_console(&mut git_cmd);
+    let output = git_cmd
         .arg("clone")
         .arg(&url)
         .arg(&dest)
         .output()
+        .await
         .map_err(|e| format!("Failed to invoke git: {}", e))?;
 
     if !output.status.success() {
@@ -213,29 +224,36 @@ pub async fn local_workspace_delete(path: String) -> Result<(), String> {
 #[tauri::command]
 pub async fn local_workspace_run_dev(workspace_path: String, prompt: String) -> Result<DevRunResult, String> {
     let dev_bin = std::env::var("HANZO_DEV_BIN")
+        .ok()
+        .filter(|s| !s.is_empty())
         .map(PathBuf::from)
-        .unwrap_or_else(|_| {
+        .unwrap_or_else(|| {
+            let ext = std::env::consts::EXE_SUFFIX;
             let user_home = dirs::home_dir().unwrap_or_default();
-            let local_bin = user_home.join(".local/bin/dev");
-            if local_bin.exists() {
-                local_bin
-            } else {
-                let cargo_bin = user_home.join(".cargo/bin/dev");
-                if cargo_bin.exists() {
-                    cargo_bin
-                } else {
-                    PathBuf::from("dev")
+            for rel in [
+                format!(".local/bin/dev{ext}"),
+                format!(".local/bin/hanzo-dev{ext}"),
+                format!(".cargo/bin/dev{ext}"),
+                format!(".cargo/bin/hanzo-dev{ext}"),
+            ] {
+                let cand = user_home.join(rel);
+                if cand.is_file() {
+                    return cand;
                 }
             }
+            PathBuf::from(format!("dev{ext}"))
         });
 
-    let output = Command::new(&dev_bin)
+    let mut cmd = Command::new(&dev_bin);
+    hide_console(&mut cmd);
+    let output = cmd
         .arg("exec")
         .arg("--skip-git-repo-check")
         .arg("-C")
         .arg(&workspace_path)
         .arg(&prompt)
         .output()
+        .await
         .map_err(|e| format!("Failed to invoke dev at {:?}: {}", dev_bin, e))?;
 
     let stdout = String::from_utf8_lossy(&output.stdout).to_string();

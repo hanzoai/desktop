@@ -5,6 +5,7 @@ import { GuiProvider } from '@hanzo/gui';
 import { IamProvider, useIam } from '@hanzo/iam/react';
 import { configure, Look, Rooms, type Link, type Router } from '@hanzo/app';
 import { App, type Bar } from '@hanzo/app/App';
+import { DesktopInspector, InspectorToggle } from './desktop-inspector';
 import { useScheme } from '@hanzo/appearance';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { ErrorBoundary } from 'react-error-boundary';
@@ -67,6 +68,10 @@ configure({
 const BAR: Bar = {
   inset: /Mac/.test(navigator.userAgent) ? 78 : 0,
   drag: { 'data-tauri-drag-region': true },
+  // Native OS window decorations are enabled on macOS (Overlay traffic lights)
+  // and on Windows/Linux (native title bar), so never render duplicate HTML
+  // Min/Max/Close WindowControls inside the app bar.
+  controls: <InspectorToggle />,
 };
 
 const IAM = {
@@ -526,7 +531,10 @@ function Gate() {
 
   return (
     <Rooms router={router} path={path} route={path} Link={Anchor}>
-      <App bar={BAR} />
+      <div className="desktop-workbench">
+        <div className="desktop-app"><App bar={BAR} /></div>
+        <DesktopInspector navigate={move} path={path} />
+      </div>
     </Rooms>
   );
 }
@@ -590,9 +598,18 @@ export function Host() {
         setReady(true);
       });
     document.addEventListener('click', outward, true);
+    let unlistenNavigate: (() => void) | null | undefined;
+    void safeListen<string>('navigate-to-path', (event) => {
+      if (typeof event.payload === 'string' && event.payload.length > 0) {
+        move(event.payload);
+      }
+    }).then((fn) => {
+      unlistenNavigate = fn;
+    });
     return () => {
       clearTimeout(fallback);
       document.removeEventListener('click', outward, true);
+      unlistenNavigate?.();
     };
   }, []);
 

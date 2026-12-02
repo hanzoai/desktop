@@ -3,7 +3,6 @@
 
 use std::sync::Arc;
 
-#[cfg(unix)]
 use crate::commands::browser::{browser, browsers};
 use crate::commands::engines::{engine_probe, engines_discover};
 use crate::commands::fetch::{get_request, post_request};
@@ -214,11 +213,9 @@ fn main() {
             post_request,
             engines_discover,
             engine_probe,
-            #[cfg(unix)]
             browser,
-            #[cfg(unix)]
             browsers,
-                        retrieve_logs,
+            retrieve_logs,
             download_logs,
             check_claude_installed,
             is_server_registered_in_claude,
@@ -366,6 +363,25 @@ fn main() {
                 );
             }
 
+            // Subscribe to HanzoNodeManager events BEFORE spawning so early startup
+            // events are delivered and read-only IPC never blocks on cold-boot health checks.
+            tauri::async_runtime::spawn({
+                let app_handle = app.handle().clone();
+                async move {
+                    let mut receiver = {
+                        let guard = HANZO_NODE_MANAGER_INSTANCE.get().unwrap().read().await;
+                        guard.subscribe_to_events()
+                    };
+                    while let Ok(state_change) = receiver.recv().await {
+                        app_handle
+                            .emit("hanzo-node-state-change", state_change)
+                            .unwrap_or_else(|e| {
+                                log::error!("failed to emit global event for state change: {}", e);
+                            });
+                    }
+                }
+            });
+
             /*
                 This is the initialization pipeline
                 At some point we will need to add a UI because some tasks can be hard/slow to execute
@@ -377,19 +393,17 @@ fn main() {
                     let _ = recreate_window(app_handle.clone(), Window::Spotlight, false);
                     let _ = recreate_window(app_handle.clone(), Window::Main, true);
 
-                    // Kill any existing process related to hanzo and/or using hanzo ports
-                    let mut hanzo_node_manager_guard =
-                        HANZO_NODE_MANAGER_INSTANCE.get().unwrap().write().await;
+                    // Kill any existing process related to hanzo and/or using hanzo ports,
+                    // then cold-boot this app's node without holding a global write lock.
+                    let hanzo_node_manager_guard =
+                        HANZO_NODE_MANAGER_INSTANCE.get().unwrap().read().await;
                     hanzo_node_manager_guard.kill().await;
-                    // Cold-boot start (bug #18): the kill above only clears a stale
-                    // process — start this app's own node now so it is up without
-                    // relying on a frontend effect that cannot fire before the node runs.
                     if let Err(e) = hanzo_node_manager_guard.spawn().await {
                         log::error!("[hanzo-node] cold-boot spawn failed: {}", e);
                     }
                     drop(hanzo_node_manager_guard);
 
-                    // Ensure local hanzo-site service is reachable on port 3000
+                    #[cfg(target_os = "linux")]
                     if std::net::TcpStream::connect("127.0.0.1:3000").is_err() {
                         log::info!("local hanzo-site not reachable on port 3000, ensuring systemd user service is up...");
                         let _ = std::process::Command::new("systemctl")
@@ -397,12 +411,6 @@ fn main() {
                             .spawn();
                     }
 
-                    // The AI-mining precompile is now native Rust
-                    // (mining/precompile.rs — no Go FFI), so start Phase-1
-                    // mining at boot with a stable per-install dev wallet, with
-                    // no frontend/auth dependency. The frontend re-homes rewards
-                    // to the user's connected wallet when it resolves. chain_id
-                    // 96369 is the precompile's brand-agnostic default.
                     {
                         let mining_manager =
                             app_handle.state::<std::sync::Arc<MiningManager>>();
@@ -411,23 +419,6 @@ fn main() {
                             .start_mining(app_handle.clone(), wallet, 96369)
                             .await;
                         log::info!("auto-started Phase-1 mining (native precompile)");
-                    }
-                }
-            });
-
-            tauri::async_runtime::spawn({
-                let app_handle = app.handle().clone();
-                async move {
-                    let mut hanzo_node_manager_guard =
-                        HANZO_NODE_MANAGER_INSTANCE.get().unwrap().write().await;
-                    let mut receiver = hanzo_node_manager_guard.subscribe_to_events();
-                    drop(hanzo_node_manager_guard);
-                    while let Ok(state_change) = receiver.recv().await {
-                        app_handle
-                            .emit("hanzo-node-state-change", state_change)
-                            .unwrap_or_else(|e| {
-                                log::error!("failed to emit global event for state change: {}", e);
-                            });
                     }
                 }
             });
@@ -442,13 +433,10 @@ fn main() {
             RunEvent::Exit { .. } => {
                 tauri::async_runtime::spawn(async {
                     log::debug!("killing hanzo-node before exit");
-
-                    // For some reason process::exit doesn't fire RunEvent::ExitRequested event in tauri
-                    let mut hanzo_node_manager_guard =
-                        HANZO_NODE_MANAGER_INSTANCE.get().unwrap().write().await;
-                    hanzo_node_manager_guard.kill().await;
-                    drop(hanzo_node_manager_guard);
-                    // Force exit the application
+                    if let Some(mgr) = HANZO_NODE_MANAGER_INSTANCE.get() {
+                        let guard = mgr.read().await;
+                        guard.kill().await;
+                    }
                     std::process::exit(0);
                 });
             }

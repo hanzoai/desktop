@@ -37,7 +37,7 @@ pub async fn hanzo_node_get_options() -> Result<HanzoNodeOptions, String> {
 
 #[tauri::command]
 pub async fn hanzo_node_spawn() -> Result<(), String> {
-    let mut hanzo_node_manager_guard = HANZO_NODE_MANAGER_INSTANCE.get().unwrap().write().await;
+    let hanzo_node_manager_guard = HANZO_NODE_MANAGER_INSTANCE.get().unwrap().read().await;
     match hanzo_node_manager_guard.spawn().await {
         Ok(_) => Ok(()),
         Err(message) => {
@@ -49,7 +49,7 @@ pub async fn hanzo_node_spawn() -> Result<(), String> {
 
 #[tauri::command]
 pub async fn hanzo_node_kill() -> Result<(), String> {
-    let mut hanzo_node_manager_guard = HANZO_NODE_MANAGER_INSTANCE.get().unwrap().write().await;
+    let hanzo_node_manager_guard = HANZO_NODE_MANAGER_INSTANCE.get().unwrap().read().await;
     hanzo_node_manager_guard.kill().await;
     Ok(())
 }

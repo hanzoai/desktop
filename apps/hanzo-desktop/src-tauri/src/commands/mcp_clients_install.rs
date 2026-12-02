@@ -125,7 +125,22 @@ pub fn backup_claude_config(config_path: &PathBuf) -> Result<PathBuf, ClaudeInte
 /// Checks if Claude is installed on the system
 pub fn is_claude_installed() -> Result<bool, ClaudeIntegrationError> {
     let config_path = get_claude_config_path()?;
-    Ok(config_path.exists())
+    if config_path.exists() {
+        return Ok(true);
+    }
+    #[cfg(windows)]
+    if let Some(local) = dirs::data_local_dir() {
+        if local.join("AnthropicClaude").join("Claude.exe").is_file()
+            || local.join("Programs").join("claude-desktop").join("Claude.exe").is_file()
+        {
+            return Ok(true);
+        }
+    }
+    #[cfg(target_os = "macos")]
+    if std::path::Path::new("/Applications/Claude.app").exists() {
+        return Ok(true);
+    }
+    Ok(false)
 }
 
 /// Kills any running Claude process using the utility function
@@ -573,80 +588,58 @@ pub fn configure_server_in_cursor(
         String::new() // Start with empty if file doesn't exist
     };
 
-    // Parse existing content more leniently
-    let mut existing_servers: HashMap<String, McpServer> = HashMap::new();
-    if !existing_content.trim().is_empty() {
+    // Preserve the entire existing JSON object and all existing `mcpServers` entries
+    // verbatim (standard Cursor MCP entries often omit `"type": "command"`, which strict
+    // `McpServer` enum deserialization previously dropped).
+    let mut root_obj: serde_json::Map<String, Value> = if !existing_content.trim().is_empty() {
         match serde_json::from_str::<Value>(&existing_content) {
-            Ok(parsed_value) => {
-                if let Some(servers_value) = parsed_value.get("mcpServers") {
-                    if let Some(servers_map) = servers_value.as_object() {
-                        for (key, server_value) in servers_map {
-                            // Attempt to deserialize each server individually
-                            match serde_json::from_value::<McpServer>(server_value.clone()) {
-                                Ok(server) => {
-                                    existing_servers.insert(key.clone(), server);
-                                }
-                                Err(e) => {
-                                    // Log warning for invalid entries but don't fail
-                                    log::warn!(
-                                        "Skipping invalid server entry '{}' in Cursor config: {}. Error: {}",
-                                        key,
-                                        server_value,
-                                        e
-                                    );
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+            Ok(Value::Object(map)) => map,
+            Ok(_) => serde_json::Map::new(),
             Err(e) => {
-                // Handle case where the entire existing JSON is invalid
                 log::error!(
-                    "Existing Cursor config file at {} is invalid JSON and will be overwritten. Error: {}",
+                    "Existing Cursor config file at {} is invalid JSON and will be reset (backup kept). Error: {}",
                     config_path.display(),
                     e
                 );
-                // Proceed with an empty map, effectively overwriting the invalid file
-                existing_servers.clear(); 
+                serde_json::Map::new()
             }
         }
-    }
+    } else {
+        serde_json::Map::new()
+    };
+
+    let mut servers_obj = match root_obj.remove("mcpServers") {
+        Some(Value::Object(map)) => map,
+        _ => serde_json::Map::new(),
+    };
 
     // Add or update our server configuration
     match config_type {
         ServerConfigType::Command { binary_path, args, env } => {
-            existing_servers.insert(
-                server_id.to_string(),
-                McpServer::Command(CommandMcpServer {
-                    command: binary_path,
-                    args,
-                    env,
-                }),
-            );
+            let entry = serde_json::to_value(McpServer::Command(CommandMcpServer {
+                command: binary_path,
+                args,
+                env,
+            }))?;
+            servers_obj.insert(server_id.to_string(), entry);
             log::info!("Adding/Updating Cursor Command-based server configuration for '{}'", server_id);
         }
         ServerConfigType::SSE { url, env } => {
-            existing_servers.insert(
-                server_id.to_string(),
-                McpServer::Sse(SseMcpServer {
-                    url,
-                    env,
-                }),
-            );
+            let entry = serde_json::to_value(McpServer::Sse(SseMcpServer {
+                url,
+                env,
+            }))?;
+            servers_obj.insert(server_id.to_string(), entry);
             log::info!("Adding/Updating Cursor SSE-based server configuration for '{}'", server_id);
         }
     }
-    
-    // Construct the final config object
-    let final_config = CursorMcpConfig {
-        mcp_servers: Some(existing_servers),
-    };
+
+    root_obj.insert("mcpServers".to_string(), Value::Object(servers_obj));
 
     // Write the updated configuration
     std::fs::write(
         &config_path,
-        serde_json::to_string_pretty(&final_config)?,
+        serde_json::to_string_pretty(&Value::Object(root_obj))?,
     )?;
     
     log::info!("✅ Successfully configured server '{}' in Cursor", server_id);

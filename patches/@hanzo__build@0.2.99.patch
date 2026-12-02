@@ -11,3 +11,20 @@ index d9d238992d5c16c1a9d60e382e56e8af96f2294c..1ee5830fecaf5559299a066780a2f30c
  }
  /** Our own hosts: a page of theirs answers a frame on any of our pages. */
  const OURS = ['hanzo.ai', 'hanzo.app', 'hanzo.bot'];
+diff --git a/package.json b/package.json
+--- a/package.json
++++ b/package.json
+@@ -55,7 +55,12 @@
+       "import": "./lib/mind.js",
+       "default": "./lib/mind.js"
+     },
+-    "./package.json": "./package.json"
++    "./package.json": "./package.json",
++    "./api/machines": {
++      "types": "./lib/api/machines.d.ts",
++      "import": "./lib/api/machines.js",
++      "default": "./lib/api/machines.js"
++    }
+   },
+   "files": [
+     "lib",

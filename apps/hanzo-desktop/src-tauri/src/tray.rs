@@ -45,7 +45,7 @@ pub fn create_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
             if cfg!(target_os = "windows") {
                 if let TrayIconEvent::Click { button, .. } = event {
                     if button == MouseButton::Left {
-                        recreate_window(tray.app_handle().clone(), Window::Main, true);
+                        let _ = recreate_window(tray.app_handle().clone(), Window::Main, true);
                     }
                 }
             }
@@ -60,20 +60,19 @@ pub fn create_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
                 let _ = tauri_plugin_opener::open_url("https://hanzo.team", None::<&str>);
             }
             "open_hanzo_node_manager_window" => {
-                recreate_window(tray.app_handle().clone(), Window::HanzoNodeManager, true);
+                let _ = recreate_window(tray.app_handle().clone(), Window::HanzoNodeManager, true);
             }
             "hanzo_spotlight" => {
-                recreate_window(tray.app_handle().clone(), Window::Spotlight, true);
+                let _ = recreate_window(tray.app_handle().clone(), Window::Spotlight, true);
             }
             "quit" => {
                 tauri::async_runtime::spawn(async move {
-                    // For some reason process::exit doesn't fire RunEvent::ExitRequested event in tauri
-                    let mut hanzo_node_manager_guard =
-                        HANZO_NODE_MANAGER_INSTANCE.get().unwrap().write().await;
-                    if hanzo_node_manager_guard.is_running().await {
-                        hanzo_node_manager_guard.kill().await;
+                    // Always run kill() even if hanzo-node isn't running so managed
+                    // engine_child (:36900) and embed_child (:36901) are never leaked.
+                    if let Some(mgr) = HANZO_NODE_MANAGER_INSTANCE.get() {
+                        let guard = mgr.read().await;
+                        guard.kill().await;
                     }
-                    drop(hanzo_node_manager_guard);
                     std::process::exit(0);
                 });
             }

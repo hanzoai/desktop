@@ -23,6 +23,35 @@ use serde::{Deserialize, Serialize};
 /// 3. Bare `soup` on `PATH` (the ml repo installs it via
 ///    `cargo install --path tensor-tools` / `cargo build -p tensor-tools --bin
 ///    soup`).
+#[cfg(windows)]
+fn hide_console(cmd: &mut Command) {
+    use std::os::windows::process::CommandExt;
+    cmd.creation_flags(0x0800_0000);
+}
+
+#[cfg(not(windows))]
+fn hide_console(_cmd: &mut Command) {}
+
+fn target_triple() -> &'static str {
+    if cfg!(target_os = "windows") {
+        if cfg!(target_arch = "aarch64") {
+            "aarch64-pc-windows-msvc"
+        } else {
+            "x86_64-pc-windows-msvc"
+        }
+    } else if cfg!(target_os = "macos") {
+        if cfg!(target_arch = "aarch64") {
+            "aarch64-apple-darwin"
+        } else {
+            "x86_64-apple-darwin"
+        }
+    } else if cfg!(target_arch = "aarch64") {
+        "aarch64-unknown-linux-gnu"
+    } else {
+        "x86_64-unknown-linux-gnu"
+    }
+}
+
 fn soup_bin() -> String {
     if let Ok(explicit) = std::env::var("HANZO_SOUP_BIN") {
         if !explicit.is_empty() {
@@ -30,16 +59,13 @@ fn soup_bin() -> String {
         }
     }
 
+    let ext = std::env::consts::EXE_SUFFIX;
     if let Ok(exe) = std::env::current_exe() {
         if let Some(dir) = exe.parent() {
-            let ext = if cfg!(target_os = "windows") {
-                ".exe"
-            } else {
-                ""
-            };
-            // Tauri sidecars are suffixed with the target triple; also accept a
-            // plain `soup` for locally-dropped binaries.
+            // Tauri sidecars are suffixed with the target triple; also accept
+            // arch-suffixed or plain `soup` for locally-dropped binaries.
             let candidates = [
+                format!("soup-{}{}", target_triple(), ext),
                 format!("soup-{}{}", std::env::consts::ARCH, ext),
                 format!("soup{}", ext),
             ];
@@ -52,7 +78,19 @@ fn soup_bin() -> String {
         }
     }
 
-    "soup".to_string()
+    if let Some(home) = dirs::home_dir() {
+        for rel in [
+            format!(".local/bin/soup{ext}"),
+            format!(".cargo/bin/soup{ext}"),
+        ] {
+            let p = home.join(rel);
+            if p.is_file() {
+                return p.to_string_lossy().into_owned();
+            }
+        }
+    }
+
+    format!("soup{ext}")
 }
 
 /// Run the `soup` binary with `args`, returning combined stdout on success or a
@@ -61,7 +99,9 @@ fn run_soup(args: &[String]) -> Result<String, String> {
     let bin = soup_bin();
     log::info!("model_tools: running `{}` {:?}", bin, args);
 
-    let output = Command::new(&bin)
+    let mut cmd = Command::new(&bin);
+    hide_console(&mut cmd);
+    let output = cmd
         .args(args)
         .output()
         .map_err(|e| format!("failed to launch `{}` ({}). Set HANZO_SOUP_BIN to the soup binary built from hanzoai/ml (`cargo build -p tensor-tools --bin soup`).", bin, e))?;
@@ -190,8 +230,9 @@ pub fn bitdelta_apply(args: BitDeltaApplyArgs) -> Result<String, String> {
 /// the merge/compress panel.
 pub fn soup_available() -> bool {
     // `soup --version` is cheap and provided by clap (`version` attr).
-    Command::new(soup_bin())
-        .arg("--version")
+    let mut cmd = Command::new(soup_bin());
+    hide_console(&mut cmd);
+    cmd.arg("--version")
         .output()
         .map(|o| o.status.success())
         .unwrap_or(false)
@@ -236,7 +277,9 @@ pub fn grpo_run(args: GrpoRunArgs) -> Result<String, String> {
     // The toy example currently takes no CLI flags; group_size/steps are
     // accepted for forward-compat and logged. Driving a real model is a
     // matter of implementing the `Policy` trait (see hanzo_training::grpo docs).
-    let output = Command::new("cargo")
+    let mut cargo_cmd = Command::new("cargo");
+    hide_console(&mut cargo_cmd);
+    let output = cargo_cmd
         .arg("run")
         .arg("--quiet")
         .arg("-p")

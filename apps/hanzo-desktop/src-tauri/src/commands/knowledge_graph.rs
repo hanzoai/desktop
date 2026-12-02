@@ -217,7 +217,13 @@ fn normalize_timestamp(raw: &str) -> String {
 }
 
 fn sqlite_json_query(db_path: &Path, sql: &str) -> Result<Vec<BTreeMap<String, Value>>, String> {
-    let out = Command::new("sqlite3")
+    let mut cmd = Command::new(if cfg!(windows) { "sqlite3.exe" } else { "sqlite3" });
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000);
+    }
+    let out = cmd
         .arg("-readonly")
         .arg("-json")
         .arg(db_path)

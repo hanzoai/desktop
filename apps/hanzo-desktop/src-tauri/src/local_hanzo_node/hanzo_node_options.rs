@@ -32,6 +32,80 @@ pub struct HanzoNodeOptions {
     pub secret_desktop_installation_proof_key: Option<String>,
 }
 
+fn non_empty(opt: Option<String>) -> Option<String> {
+    opt.filter(|s| !s.is_empty())
+}
+
+fn target_triple() -> &'static str {
+    if cfg!(target_os = "windows") {
+        if cfg!(target_arch = "aarch64") {
+            "aarch64-pc-windows-msvc"
+        } else {
+            "x86_64-pc-windows-msvc"
+        }
+    } else if cfg!(target_os = "macos") {
+        if cfg!(target_arch = "aarch64") {
+            "aarch64-apple-darwin"
+        } else {
+            "x86_64-apple-darwin"
+        }
+    } else if cfg!(target_arch = "aarch64") {
+        "aarch64-unknown-linux-gnu"
+    } else {
+        "x86_64-unknown-linux-gnu"
+    }
+}
+
+fn resolve_runner_binary(name: &str, app_resource_dir: Option<&std::path::Path>) -> String {
+    let ext = std::env::consts::EXE_SUFFIX;
+    let plain = format!("{name}{ext}");
+    let suffixed = format!("{name}-{}{ext}", target_triple());
+
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            candidates.push(dir.join(&plain));
+            candidates.push(dir.join(&suffixed));
+            candidates.push(
+                dir.join("external-binaries")
+                    .join("hanzo-node")
+                    .join("hanzo-tools-runner-resources")
+                    .join(&suffixed),
+            );
+        }
+    }
+    if let Some(res) = app_resource_dir {
+        candidates.push(res.join(&plain));
+        candidates.push(res.join(&suffixed));
+        candidates.push(
+            res.join("external-binaries")
+                .join("hanzo-node")
+                .join("hanzo-tools-runner-resources")
+                .join(&suffixed),
+        );
+    }
+    if let Some(home) = dirs::home_dir() {
+        candidates.push(home.join(".local").join("bin").join(&plain));
+        candidates.push(home.join(".deno").join("bin").join(&plain));
+        candidates.push(home.join(".cargo").join("bin").join(&plain));
+    }
+    if let Some(path_var) = std::env::var_os("PATH") {
+        for dir in std::env::split_paths(&path_var) {
+            candidates.push(dir.join(&plain));
+        }
+    }
+    for c in &candidates {
+        if c.is_file() {
+            return c.to_string_lossy().into_owned();
+        }
+    }
+    candidates
+        .into_iter()
+        .next()
+        .map(|p| p.to_string_lossy().into_owned())
+        .unwrap_or(plain)
+}
+
 impl HanzoNodeOptions {
     pub fn with_app_options(
         app_resource_dir: PathBuf,
@@ -44,6 +118,14 @@ impl HanzoNodeOptions {
         log::debug!("Node storage path: {:?}", default_node_storage_path);
         HanzoNodeOptions {
             node_storage_path: Some(default_node_storage_path),
+            hanzo_tools_runner_deno_binary_path: Some(resolve_runner_binary(
+                "deno",
+                Some(&app_resource_dir),
+            )),
+            hanzo_tools_runner_uv_binary_path: Some(resolve_runner_binary(
+                "uv",
+                Some(&app_resource_dir),
+            )),
             ..Default::default()
         }
     }
@@ -57,124 +139,52 @@ impl HanzoNodeOptions {
         options: HanzoNodeOptions,
     ) -> HanzoNodeOptions {
         let default_options = HanzoNodeOptions::default();
+        let pick = |a: Option<String>, b: Option<String>, d: Option<String>| {
+            non_empty(a).or_else(|| non_empty(b)).or_else(|| non_empty(d))
+        };
         HanzoNodeOptions {
-            node_api_ip: Some(
-                options
-                    .node_api_ip
-                    .or(base_options.node_api_ip)
-                    .unwrap_or_default(),
+            node_api_ip: pick(options.node_api_ip, base_options.node_api_ip, default_options.node_api_ip),
+            node_api_port: pick(options.node_api_port, base_options.node_api_port, default_options.node_api_port),
+            node_ws_port: pick(options.node_ws_port, base_options.node_ws_port, default_options.node_ws_port),
+            node_ip: pick(options.node_ip, base_options.node_ip, default_options.node_ip),
+            node_port: pick(options.node_port, base_options.node_port, default_options.node_port),
+            node_https_port: pick(options.node_https_port, base_options.node_https_port, default_options.node_https_port),
+            global_identity_name: pick(options.global_identity_name, base_options.global_identity_name, default_options.global_identity_name),
+            node_storage_path: pick(options.node_storage_path, base_options.node_storage_path, default_options.node_storage_path),
+            embeddings_server_url: pick(options.embeddings_server_url, base_options.embeddings_server_url, default_options.embeddings_server_url),
+            first_device_needs_registration_code: pick(
+                options.first_device_needs_registration_code,
+                base_options.first_device_needs_registration_code,
+                default_options.first_device_needs_registration_code,
             ),
-            node_api_port: Some(
-                options
-                    .node_api_port
-                    .or(base_options.node_api_port)
-                    .unwrap_or_default(),
+            initial_agent_names: pick(options.initial_agent_names, base_options.initial_agent_names, default_options.initial_agent_names),
+            initial_agent_urls: pick(options.initial_agent_urls, base_options.initial_agent_urls, default_options.initial_agent_urls),
+            initial_agent_models: pick(options.initial_agent_models, base_options.initial_agent_models, default_options.initial_agent_models),
+            initial_agent_api_keys: pick(options.initial_agent_api_keys, base_options.initial_agent_api_keys, default_options.initial_agent_api_keys),
+            starting_num_qr_devices: pick(options.starting_num_qr_devices, base_options.starting_num_qr_devices, default_options.starting_num_qr_devices),
+            log_all: pick(options.log_all, base_options.log_all, default_options.log_all),
+            rpc_url: pick(options.rpc_url, base_options.rpc_url, default_options.rpc_url),
+            default_embedding_model: pick(
+                options.default_embedding_model,
+                base_options.default_embedding_model,
+                default_options.default_embedding_model,
             ),
-            node_ws_port: Some(
-                options
-                    .node_ws_port
-                    .or(base_options.node_ws_port)
-                    .unwrap_or_default(),
+            supported_embedding_models: pick(
+                options.supported_embedding_models,
+                base_options.supported_embedding_models,
+                default_options.supported_embedding_models,
             ),
-            node_ip: Some(options.node_ip.or(base_options.node_ip).unwrap_or_default()),
-            node_port: Some(
-                options
-                    .node_port
-                    .or(base_options.node_port)
-                    .unwrap_or_default(),
+            hanzo_tools_runner_deno_binary_path: pick(
+                options.hanzo_tools_runner_deno_binary_path,
+                base_options.hanzo_tools_runner_deno_binary_path,
+                default_options.hanzo_tools_runner_deno_binary_path,
             ),
-            node_https_port: Some(
-                options
-                    .node_https_port
-                    .or(base_options.node_https_port)
-                    .unwrap_or_default(),
+            hanzo_tools_runner_uv_binary_path: pick(
+                options.hanzo_tools_runner_uv_binary_path,
+                base_options.hanzo_tools_runner_uv_binary_path,
+                default_options.hanzo_tools_runner_uv_binary_path,
             ),
-            global_identity_name: Some(
-                options
-                    .global_identity_name
-                    .or(base_options.global_identity_name)
-                    .unwrap_or_default(),
-            ),
-            node_storage_path: Some(
-                options
-                    .node_storage_path
-                    .or(base_options.node_storage_path)
-                    .unwrap_or_default(),
-            ),
-            embeddings_server_url: Some(
-                options
-                    .embeddings_server_url
-                    .or(base_options.embeddings_server_url)
-                    .unwrap_or_default(),
-            ),
-            first_device_needs_registration_code: Some(
-                options
-                    .first_device_needs_registration_code
-                    .or(base_options.first_device_needs_registration_code)
-                    .unwrap_or_default(),
-            ),
-            initial_agent_names: Some(
-                options
-                    .initial_agent_names
-                    .or(base_options.initial_agent_names)
-                    .unwrap_or_default(),
-            ),
-            initial_agent_urls: Some(
-                options
-                    .initial_agent_urls
-                    .or(base_options.initial_agent_urls)
-                    .unwrap_or_default(),
-            ),
-            initial_agent_models: Some(
-                options
-                    .initial_agent_models
-                    .or(base_options.initial_agent_models)
-                    .unwrap_or_default(),
-            ),
-            initial_agent_api_keys: Some(
-                options
-                    .initial_agent_api_keys
-                    .or(base_options.initial_agent_api_keys)
-                    .unwrap_or_default(),
-            ),
-            starting_num_qr_devices: Some(
-                options
-                    .starting_num_qr_devices
-                    .or(base_options.starting_num_qr_devices)
-                    .unwrap_or_default(),
-            ),
-            log_all: Some(options.log_all.or(base_options.log_all).unwrap_or_default()),
-            rpc_url: Some(options.rpc_url.or(base_options.rpc_url).unwrap_or_default()),
-            default_embedding_model: Some(
-                options
-                    .default_embedding_model
-                    .or(base_options.default_embedding_model)
-                    .unwrap_or_else(|| default_options.default_embedding_model.unwrap_or_default()),
-            ),
-            supported_embedding_models: Some(
-                options
-                    .supported_embedding_models
-                    .or(base_options.supported_embedding_models)
-                    .unwrap_or_else(|| default_options.supported_embedding_models.unwrap_or_default()),
-            ),
-            hanzo_tools_runner_deno_binary_path: Some(
-                options
-                    .hanzo_tools_runner_deno_binary_path
-                    .or(base_options.hanzo_tools_runner_deno_binary_path)
-                    .unwrap_or_default(),
-            ),
-            hanzo_tools_runner_uv_binary_path: Some(
-                options
-                    .hanzo_tools_runner_uv_binary_path
-                    .or(base_options.hanzo_tools_runner_uv_binary_path)
-                    .unwrap_or_default(),
-            ),
-            hanzo_store_url: Some(
-                options
-                    .hanzo_store_url
-                    .or(base_options.hanzo_store_url)
-                    .unwrap_or_default(),
-            ),
+            hanzo_store_url: pick(options.hanzo_store_url, base_options.hanzo_store_url, default_options.hanzo_store_url),
             secret_desktop_installation_proof_key: default_options
                 .secret_desktop_installation_proof_key,
             proxy_identity: default_options.proxy_identity,
@@ -183,29 +193,8 @@ impl HanzoNodeOptions {
 }
 impl Default for HanzoNodeOptions {
     fn default() -> HanzoNodeOptions {
-        let hanzo_tools_runner_deno_binary_path = std::env::current_exe()
-            .unwrap()
-            .parent()
-            .unwrap()
-            .join(if cfg!(target_os = "windows") {
-                "deno.exe"
-            } else {
-                "deno"
-            })
-            .to_string_lossy()
-            .to_string();
-
-        let hanzo_tools_runner_uv_binary_path = std::env::current_exe()
-            .unwrap()
-            .parent()
-            .unwrap()
-            .join(if cfg!(target_os = "windows") {
-                "uv.exe"
-            } else {
-                "uv"
-            })
-            .to_string_lossy()
-            .to_string();
+        let hanzo_tools_runner_deno_binary_path = resolve_runner_binary("deno", None);
+        let hanzo_tools_runner_uv_binary_path = resolve_runner_binary("uv", None);
 
         HanzoNodeOptions {
             node_api_ip: Some("127.0.0.1".to_string()),
@@ -254,7 +243,7 @@ impl Default for HanzoNodeOptions {
             supported_embedding_models: Some("snowflake-arctic-embed:xs,embeddinggemma:300m,all-minilm:l6-v2".to_string()),
             hanzo_tools_runner_deno_binary_path: Some(hanzo_tools_runner_deno_binary_path),
             hanzo_tools_runner_uv_binary_path: Some(hanzo_tools_runner_uv_binary_path),
-            hanzo_store_url: Some("https://store-api.hanzo.ai".to_string()),
+            hanzo_store_url: Some("https://api.hanzo.ai".to_string()),
             secret_desktop_installation_proof_key: option_env!(
                 "SECRET_DESKTOP_INSTALLATION_PROOF_KEY"
             )

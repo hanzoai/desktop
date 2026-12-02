@@ -26,7 +26,7 @@ test('the bar holds the sidebar toggle, Back and Forward at the top-left, and dr
   const names = await bar.locator('[aria-label]').evaluateAll((all) =>
     all.filter((n) => (n as HTMLElement).offsetParent !== null).map((n) => n.getAttribute('aria-label')),
   );
-  expect(names).toEqual(['Close sidebar', 'Back', 'Forward']);
+  expect(names).toEqual(['Close sidebar', 'Back', 'Forward', 'Environment and context']);
   const toggle = await bar.getByRole('button', { name: 'Close sidebar' }).boundingBox();
   const forward = await bar.getByRole('button', { name: 'Forward' }).boundingBox();
   expect(toggle!.y, 'at the top').toBeLessThan(16);
@@ -64,9 +64,9 @@ test('Back and Forward walk the window’s history, by press and by ⌘[ ⌘]', 
   await bar.getByRole('button', { name: 'Forward' }).click();
   await expect.poll(path).toBe('/dev');
   await page.locator('body').click({ position: { x: 640, y: 10 } });
-  await page.keyboard.press('Meta+BracketLeft');
+  await page.keyboard.press(await page.evaluate(() => /Mac/.test(navigator.userAgent)) ? 'Meta+BracketLeft' : 'Alt+ArrowLeft');
   await expect.poll(path).not.toBe('/dev');
-  await page.keyboard.press('Meta+BracketRight');
+  await page.keyboard.press(await page.evaluate(() => /Mac/.test(navigator.userAgent)) ? 'Meta+BracketRight' : 'Alt+ArrowRight');
   await expect.poll(path).toBe('/dev');
 });
 
@@ -80,13 +80,13 @@ test('a narrow window opens the sidebar as a drawer from the bar, and nothing sc
   await page.screenshot({ path: `${SHOTS}/desktop-390-drawer.png` });
 });
 
-test('hides Google Workspace setup, aligns top controls with traffic lights, shows composer model selector, and opens Local AI manager', async ({ page }) => {
+test('keeps conversation actions inside the rounded panel and opens Local AI manager', async ({ page }) => {
   await enter(page);
   // Google Workspace setup card must not be shown
   await expect(page.locator('[data-slot="setup-workspace"]')).toHaveCount(0);
   await expect(page.getByText('Google Workspace')).toHaveCount(0);
 
-  // Top-left bar toggle and top-right conversation controls should align near y=16.5px (macOS traffic light center)
+  // Window navigation stays in the title bar; conversation actions stay inside the rounded content panel.
   const toggleBox = await page.locator('[data-slot="title-bar"]').getByRole('button', { name: 'Close sidebar' }).boundingBox();
   const localAiBtn = page.locator('[data-slot="header-local-ai"]');
   await expect(localAiBtn).toBeVisible();
@@ -95,8 +95,10 @@ test('hides Google Workspace setup, aligns top controls with traffic lights, sho
   expect(localAiBox).not.toBeNull();
   const toggleCenterY = toggleBox!.y + toggleBox!.height / 2;
   const localAiCenterY = localAiBox!.y + localAiBox!.height / 2;
-  expect(Math.abs(toggleCenterY - 16.5)).toBeLessThanOrEqual(2.5);
-  expect(Math.abs(localAiCenterY - 16.5)).toBeLessThanOrEqual(2.5);
+  expect(Math.abs(toggleCenterY - 20)).toBeLessThanOrEqual(2.5);
+  const paneBox = await page.locator('[data-slot="pane"]').first().boundingBox();
+  expect(localAiCenterY).toBeGreaterThan(paneBox!.y);
+  expect(localAiCenterY).toBeLessThan(paneBox!.y + 48);
 
   // Composer model selector ([data-slot="tune"]) is visible in signed-out/local mode
   await expect(page.locator('[data-slot="tune"]')).toBeVisible();

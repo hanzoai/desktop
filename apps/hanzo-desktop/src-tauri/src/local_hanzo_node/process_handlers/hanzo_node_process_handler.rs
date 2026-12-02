@@ -86,7 +86,7 @@ impl HanzoNodeProcessHandler {
                 let status = response.status();
                 let text = response.text().await;
                 log::info!("health check response ({}): {:?} {:?}", path, status, text);
-                if status.is_success() || status == reqwest::StatusCode::NOT_FOUND {
+                if status.is_success() {
                     return true;
                 }
             }
@@ -179,8 +179,15 @@ impl HanzoNodeProcessHandler {
     pub async fn spawn(&self) -> Result<(), String> {
         let _ = self.kill().await;
 
+        let _ = fs::create_dir_all(&self.app_data_dir);
+        if let Some(ref storage) = self.options.node_storage_path {
+            let _ = fs::create_dir_all(storage);
+        }
+
         let env = options_to_env(&self.options.clone());
-        self.process_handler.spawn(env, [].to_vec(), None).await?;
+        self.process_handler
+            .spawn(env, [].to_vec(), Some(self.app_data_dir.clone()))
+            .await?;
         if let Err(e) = self.wait_hanzo_node_server().await {
             self.process_handler.kill().await;
             return Err(e);

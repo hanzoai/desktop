@@ -1,10 +1,76 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="67" height="67" viewBox="0 0 67 67">
-  <rect width="67" height="67" rx="14" fill="#080808"/>
-  <g transform="translate(11 11) scale(0.671)" fill="#ffffff">
-    <path d="M22.21 67V44.6369H0V67H22.21Z"/>
-    <path d="M66.7038 22.3184H22.2534L0.0878906 44.6367H44.4634L66.7038 22.3184Z"/>
-    <path d="M22.21 0H0V22.3184H22.21V0Z"/>
-    <path d="M66.7198 0H44.5098V22.3184H66.7198V0Z"/>
-    <path d="M66.7198 67V44.6369H44.5098V67H66.7198Z"/>
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <clipPath id="tileClip">
+      <path d="M 261.76,52.00 L 762.24,52.00 C 909.44,52.00 972.00,114.56 972.00,261.76 L 972.00,762.24 C 972.00,909.44 909.44,972.00 762.24,972.00 L 261.76,972.00 C 114.56,972.00 52.00,909.44 52.00,762.24 L 52.00,261.76 C 52.00,114.56 114.56,52.00 261.76,52.00 Z"/>
+    </clipPath>
+
+    <!-- Deep obsidian glass base -->
+    <linearGradient id="obsidianBase" x1="12%" y1="4%" x2="88%" y2="96%">
+      <stop offset="0%" stop-color="#2e2e33"/>
+      <stop offset="22%" stop-color="#151519"/>
+      <stop offset="56%" stop-color="#070709"/>
+      <stop offset="100%" stop-color="#020203"/>
+    </linearGradient>
+
+    <!-- Top-left curved glass specular highlight -->
+    <radialGradient id="topLeftSheen" cx="20%" cy="10%" r="64%" fx="14%" fy="8%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.30"/>
+      <stop offset="32%" stop-color="#ffffff" stop-opacity="0.09"/>
+      <stop offset="68%" stop-color="#ffffff" stop-opacity="0.015"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Diagonal glass reflection band -->
+    <linearGradient id="glassBand" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.16"/>
+      <stop offset="38%" stop-color="#ffffff" stop-opacity="0.03"/>
+      <stop offset="54%" stop-color="#ffffff" stop-opacity="0"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+
+    <!-- Subtle bottom-right ambient bounce -->
+    <radialGradient id="bottomRightBounce" cx="84%" cy="88%" r="44%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.10"/>
+      <stop offset="60%" stop-color="#ffffff" stop-opacity="0.02"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Crisp dual-tone metallic rim bevel -->
+    <linearGradient id="rimStroke" x1="6%" y1="4%" x2="94%" y2="96%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.96"/>
+      <stop offset="20%" stop-color="#bcbcc6" stop-opacity="0.64"/>
+      <stop offset="48%" stop-color="#2e2e34" stop-opacity="0.45"/>
+      <stop offset="76%" stop-color="#64646c" stop-opacity="0.54"/>
+      <stop offset="100%" stop-color="#ececf4" stop-opacity="0.84"/>
+    </linearGradient>
+
+    <!-- Luminous studio silver-white hero glyph finish -->
+    <linearGradient id="glyphGrad" x1="20%" y1="0%" x2="80%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="56%" stop-color="#f2f3f7"/>
+      <stop offset="100%" stop-color="#d2d6de"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Main Obsidian Glass Squircle -->
+  <g clip-path="url(#tileClip)">
+    <path d="M 261.76,52.00 L 762.24,52.00 C 909.44,52.00 972.00,114.56 972.00,261.76 L 972.00,762.24 C 972.00,909.44 909.44,972.00 762.24,972.00 L 261.76,972.00 C 114.56,972.00 52.00,909.44 52.00,762.24 L 52.00,261.76 C 52.00,114.56 114.56,52.00 261.76,52.00 Z" fill="url(#obsidianBase)"/>
+    <path d="M 261.76,52.00 L 762.24,52.00 C 909.44,52.00 972.00,114.56 972.00,261.76 L 972.00,762.24 C 972.00,909.44 909.44,972.00 762.24,972.00 L 261.76,972.00 C 114.56,972.00 52.00,909.44 52.00,762.24 L 52.00,261.76 C 52.00,114.56 114.56,52.00 261.76,52.00 Z" fill="url(#topLeftSheen)"/>
+    <path d="M 261.76,52.00 L 762.24,52.00 C 909.44,52.00 972.00,114.56 972.00,261.76 L 972.00,762.24 C 972.00,909.44 909.44,972.00 762.24,972.00 L 261.76,972.00 C 114.56,972.00 52.00,909.44 52.00,762.24 L 52.00,261.76 C 52.00,114.56 114.56,52.00 261.76,52.00 Z" fill="url(#glassBand)"/>
+    <path d="M 261.76,52.00 L 762.24,52.00 C 909.44,52.00 972.00,114.56 972.00,261.76 L 972.00,762.24 C 972.00,909.44 909.44,972.00 762.24,972.00 L 261.76,972.00 C 114.56,972.00 52.00,909.44 52.00,762.24 L 52.00,261.76 C 52.00,114.56 114.56,52.00 261.76,52.00 Z" fill="url(#bottomRightBounce)"/>
+  </g>
+  <path d="M 261.76,52.00 L 762.24,52.00 C 909.44,52.00 972.00,114.56 972.00,261.76 L 972.00,762.24 C 972.00,909.44 909.44,972.00 762.24,972.00 L 261.76,972.00 C 114.56,972.00 52.00,909.44 52.00,762.24 L 52.00,261.76 C 52.00,114.56 114.56,52.00 261.76,52.00 Z" fill="none" stroke="url(#rimStroke)" stroke-width="8" clip-path="url(#tileClip)"/>
+  <path d="M 261.76,52.00 L 762.24,52.00 C 909.44,52.00 972.00,114.56 972.00,261.76 L 972.00,762.24 C 972.00,909.44 909.44,972.00 762.24,972.00 L 261.76,972.00 C 114.56,972.00 52.00,909.44 52.00,762.24 L 52.00,261.76 C 52.00,114.56 114.56,52.00 261.76,52.00 Z" fill="none" stroke="url(#rimStroke)" stroke-width="2.5" opacity="0.65"/>
+
+  <!-- Hero App Glyph -->
+  <g transform="translate(239.1, 238.0) scale(8.1791)">
+      <path d="M22.21 67V44.6369H0V67H22.21Z" fill="url(#glyphGrad)" />
+      <path d="M0 44.6369L22.21 46.8285V44.6369H0Z" fill="#c6cad2"/>
+      <path d="M66.7038 22.3184H22.2534L0.0878906 44.6367H44.4634L66.7038 22.3184Z" fill="url(#glyphGrad)" />
+      <path d="M22.21 0H0V22.3184H22.21V0Z" fill="url(#glyphGrad)" />
+      <path d="M66.7198 0H44.5098V22.3184H66.7198V0Z" fill="url(#glyphGrad)" />
+      <path d="M66.6753 22.3185L44.5098 20.0822V22.3185H66.6753Z" fill="#c6cad2"/>
+      <path d="M66.7198 67V44.6369H44.5098V67H66.7198Z" fill="url(#glyphGrad)" />
   </g>
 </svg>

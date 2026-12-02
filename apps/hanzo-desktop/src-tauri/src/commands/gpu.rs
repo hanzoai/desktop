@@ -83,6 +83,11 @@ impl GpuConnectManager {
         }
         let bin = resolve_worker_bin();
         let mut cmd = Command::new(&bin);
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(0x0800_0000);
+        }
         cmd.env("HANZO_TOKEN", token);
         cmd.env(
             "HANZO_CLOUD_URL",
@@ -91,7 +96,7 @@ impl GpuConnectManager {
         cmd.env("HANZO_COMFYUI_URL", env_or("HANZO_COMFYUI_URL", DEFAULT_COMFYUI_URL));
         cmd.env("HANZO_STUDIO_URL", env_or("HANZO_STUDIO_URL", DEFAULT_STUDIO_URL));
         cmd.env("RUST_LOG", env_or("RUST_LOG", "info"));
-        cmd.stdout(Stdio::null()).stderr(Stdio::null());
+        cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
         match cmd.spawn() {
             Ok(child) => {
                 *self.child.write().await = Some(child);
@@ -116,15 +121,20 @@ impl GpuConnectManager {
             // offline immediately (its own disconnect); then reap. Without it the
             // machine would only drop after the ~90s heartbeat window.
             #[cfg(unix)]
-            unsafe {
-                libc::kill(child.id() as i32, libc::SIGTERM);
-            }
-            // Give the graceful offline a brief moment, then ensure it's gone.
-            for _ in 0..20 {
-                match child.try_wait() {
-                    Ok(Some(_)) => break,
-                    _ => std::thread::sleep(std::time::Duration::from_millis(100)),
+            {
+                unsafe {
+                    libc::kill(child.id() as i32, libc::SIGTERM);
                 }
+                for _ in 0..20 {
+                    match child.try_wait() {
+                        Ok(Some(_)) => break,
+                        _ => tokio::time::sleep(std::time::Duration::from_millis(100)).await,
+                    }
+                }
+            }
+            #[cfg(windows)]
+            {
+                let _ = kill_tree::tokio::kill_tree(child.id()).await;
             }
             if child.try_wait().ok().flatten().is_none() {
                 let _ = child.kill();
@@ -141,13 +151,30 @@ fn env_or(key: &str, default: &str) -> String {
 }
 
 /// Resolve the `hanzo-fleet-worker` binary: the HANZO_FLEET_WORKER_BIN override
-/// (used in dev to point at the cargo target), else `hanzo-fleet-worker` from
-/// PATH (bundled alongside the app in release).
+/// (used in dev to point at the cargo target), else adjacent to the app binary,
+/// `~/.local/bin`, or PATH.
 fn resolve_worker_bin() -> String {
-    match std::env::var("HANZO_FLEET_WORKER_BIN") {
-        Ok(p) if !p.is_empty() => p,
-        _ => "hanzo-fleet-worker".to_string(),
+    if let Ok(p) = std::env::var("HANZO_FLEET_WORKER_BIN") {
+        if !p.is_empty() {
+            return p;
+        }
     }
+    let name = format!("hanzo-fleet-worker{}", std::env::consts::EXE_SUFFIX);
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            let sibling = dir.join(&name);
+            if sibling.is_file() {
+                return sibling.to_string_lossy().into_owned();
+            }
+        }
+    }
+    if let Some(home) = dirs::home_dir() {
+        let local = home.join(".local").join("bin").join(&name);
+        if local.is_file() {
+            return local.to_string_lossy().into_owned();
+        }
+    }
+    name
 }
 
 pub type GpuConnectManagerState = Arc<GpuConnectManager>;

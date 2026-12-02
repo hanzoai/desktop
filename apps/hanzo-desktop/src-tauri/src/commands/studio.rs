@@ -84,6 +84,11 @@ impl StudioManager {
         };
         let output_dir = studio_dir.join("output");
         let mut cmd = Command::new(&python);
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(0x0800_0000);
+        }
         cmd.current_dir(&studio_dir)
             .arg("main.py")
             .args(["--listen", "127.0.0.1", "--port", STUDIO_PORT])
@@ -92,6 +97,7 @@ impl StudioManager {
             .arg(&output_dir)
             // This box is the executor: render locally, never re-dispatch.
             .env("STUDIO_DISABLE_GPU_DISPATCH", "1")
+            .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
         match cmd.spawn() {
@@ -114,14 +120,20 @@ impl StudioManager {
         if let Some(mut child) = self.child.write().await.take() {
             // SIGINT for a graceful ComfyUI shutdown (main.py handles it), then reap.
             #[cfg(unix)]
-            unsafe {
-                libc::kill(child.id() as i32, libc::SIGINT);
-            }
-            for _ in 0..20 {
-                match child.try_wait() {
-                    Ok(Some(_)) => break,
-                    _ => std::thread::sleep(std::time::Duration::from_millis(100)),
+            {
+                unsafe {
+                    libc::kill(child.id() as i32, libc::SIGINT);
                 }
+                for _ in 0..20 {
+                    match child.try_wait() {
+                        Ok(Some(_)) => break,
+                        _ => tokio::time::sleep(std::time::Duration::from_millis(100)).await,
+                    }
+                }
+            }
+            #[cfg(windows)]
+            {
+                let _ = kill_tree::tokio::kill_tree(child.id()).await;
             }
             if child.try_wait().ok().flatten().is_none() {
                 let _ = child.kill();
@@ -141,13 +153,19 @@ fn resolve_studio() -> Option<(PathBuf, PathBuf)> {
         .ok()
         .filter(|d| !d.is_empty())
         .map(PathBuf::from)
-        .or_else(|| dirs_home().map(|h| h.join("work/hanzo/studio")))?;
+        .or_else(|| dirs_home().map(|h| h.join("work").join("hanzo").join("studio")))?;
 
     let python = std::env::var("HANZO_STUDIO_PYTHON")
         .ok()
         .filter(|p| !p.is_empty())
         .map(PathBuf::from)
-        .unwrap_or_else(|| studio_dir.join(".venv/bin/python"));
+        .unwrap_or_else(|| {
+            if cfg!(windows) {
+                studio_dir.join(".venv").join("Scripts").join("python.exe")
+            } else {
+                studio_dir.join(".venv").join("bin").join("python")
+            }
+        });
 
     if python.exists() && studio_dir.join("main.py").exists() {
         Some((python, studio_dir))
@@ -157,7 +175,8 @@ fn resolve_studio() -> Option<(PathBuf, PathBuf)> {
 }
 
 fn dirs_home() -> Option<PathBuf> {
-    std::env::var("HOME").ok().filter(|h| !h.is_empty()).map(PathBuf::from)
+    dirs::home_dir()
+        .or_else(|| std::env::var("HOME").ok().filter(|h| !h.is_empty()).map(PathBuf::from))
 }
 
 pub type StudioManagerState = Arc<StudioManager>;

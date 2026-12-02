@@ -69,20 +69,31 @@ pub const REQUIREMENTS: Requirements = Requirements {
     },
 };
 
-fn get_total_vram(adapter: &wgpu::Adapter) -> u64 {
-    if adapter.get_info().device_type != DeviceType::DiscreteGpu {
-        let mut sys = System::new_all();
-        sys.refresh_all();
-        return sys.total_memory() / 1024 / 1024 / 1024;
-    }
+fn system_memory_gb(sys: &System) -> u64 {
+    sys.total_memory() / 1024 / 1024 / 1024
+}
 
-    let features = adapter.features();
-    if features.contains(wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES) {
-        let limits = adapter.limits();
-        limits.max_texture_dimension_1d as u64 * limits.max_texture_dimension_2d as u64 * 4
+fn query_nvidia_vram_gb() -> Option<u64> {
+    let mut cmd = std::process::Command::new(if cfg!(windows) {
+        r"C:\Windows\System32\nvidia-smi.exe"
     } else {
-        0
+        "nvidia-smi"
+    });
+    cmd.args(["--query-gpu=memory.total", "--format=csv,noheader,nounits"]);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000);
     }
+    let out = cmd.output().ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let mib: u64 = String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .filter_map(|l| l.trim().parse::<u64>().ok())
+        .max()?;
+    Some((mib + 512) / 1024)
 }
 
 /// Detect NVIDIA accelerators that wgpu may classify as integrated (e.g. the
@@ -91,6 +102,7 @@ fn get_total_vram(adapter: &wgpu::Adapter) -> u64 {
 fn has_nvidia_gpu() -> bool {
     std::path::Path::new("/dev/nvidia0").exists()
         || std::path::Path::new("/proc/driver/nvidia/gpus").exists()
+        || (cfg!(windows) && std::path::Path::new(r"C:\Windows\System32\nvidia-smi.exe").exists())
 }
 
 pub fn hardware_get_summary() -> HardwareSummary {
@@ -118,10 +130,15 @@ pub fn hardware_get_summary() -> HardwareSummary {
     let mut sys = System::new_all();
     sys.refresh_all();
 
-    // v memory in GB
-    let memory = match adapter {
-        Some(a) => get_total_vram(a),
-        None => sys.total_memory() / 1024 / 1024 / 1024,
+    // Effective memory in GB (wgpu does not expose dedicated adapter VRAM directly;
+    // previously discrete GPUs returned 0 GB on Windows DX12/Vulkan, falsely marking
+    // high-end Windows PCs as `Unmeet`). Use system RAM as baseline and honor larger
+    // multi-GPU VRAM pools when reported by nvidia-smi.
+    let ram_gb = system_memory_gb(&sys);
+    let memory = if nvidia_gpu {
+        query_nvidia_vram_gb().unwrap_or(0).max(ram_gb)
+    } else {
+        ram_gb
     };
     let cpus = sys.cpus().len();
 

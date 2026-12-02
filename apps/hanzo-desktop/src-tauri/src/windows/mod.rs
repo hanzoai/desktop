@@ -60,7 +60,7 @@ pub fn get_window(app_handle: AppHandle, window_name: Window, focus: bool) -> ta
             if window.is_minimized().unwrap_or_default() {
                 let _ = window.unminimize();
             }
-            window.show().unwrap();
+            let _ = window.show();
             // window.center().unwrap();
             let _ = window.set_focus();
         }
@@ -79,7 +79,7 @@ pub fn recreate_window(app_handle: AppHandle, window_name: Window, focus: bool) 
             if window.is_minimized().unwrap_or_default() {
                 let _ = window.unminimize();
             }
-            window.show().unwrap();
+            let _ = window.show();
             // window.center().unwrap();
             let _ = window.set_focus();
         }
@@ -97,13 +97,18 @@ pub fn recreate_window(app_handle: AppHandle, window_name: Window, focus: bool) 
         if window_config.label == Window::Coordinator.as_str() {
             window_config.background_throttling = Some(BackgroundThrottlingPolicy::Disabled);
         }
+        if window_config.label == Window::Spotlight.as_str() && cfg!(target_os = "windows") {
+            window_config.shadow = false;
+        }
         if window_config.label == Window::Main.as_str() {
             window_config.url = main_url(
                 option_env!("DEV_START_PATH").unwrap_or("/chat"),
             );
-            window_config.transparent = true;
-            // The window keeps macOS's own controls: the lights sit over the
-            // page (Overlay), and the app's bar reserves their corner.
+            // Windows WebView2 transparent + decorated windows suffer DWM border/resize artifacts;
+            // keep transparency strictly on macOS where Overlay traffic lights need it.
+            window_config.transparent = cfg!(target_os = "macos");
+            // The window keeps native OS controls (Overlay traffic lights on macOS,
+            // standard DWM titlebar on Windows/Linux).
             window_config.decorations = true;
         }
         match WebviewWindowBuilder::from_config(&app_handle, &window_config) {
@@ -136,13 +141,13 @@ pub fn recreate_window(app_handle: AppHandle, window_name: Window, focus: bool) 
 
 pub fn hide_spotlight_window(app_handle: AppHandle) {
     if let Some(window) = app_handle.get_webview_window(Window::Spotlight.as_str()) {
-        window.hide().unwrap();
+        let _ = window.hide();
     }
 }
 
 pub fn show_spotlight_window(app_handle: AppHandle) {
     if let Some(window) = app_handle.get_webview_window(Window::Spotlight.as_str()) {
-        window.show().unwrap();
+        let _ = window.show();
     }
 }
 

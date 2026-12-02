@@ -1,4 +1,3 @@
-#[cfg(unix)]
 pub mod browser;
 pub mod engines;
 pub mod fetch;

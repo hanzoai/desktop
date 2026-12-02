@@ -2410,15 +2410,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "869b0adbda23651a9c5c0c3d270aac9fcb52e8622a8f2b17e57802d7791962f2"
 
 [[package]]
-name = "enso"
-version = "0.1.1"
-dependencies = [
- "hanzo-router",
- "serde",
- "serde_json",
-]
-
-[[package]]
 name = "enum-as-inner"
 version = "0.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3567,7 +3558,7 @@ dependencies = [
 
 [[package]]
 name = "hanzo"
-version = "1.7.101"
+version = "1.7.107"
 dependencies = [
  "anyhow",
  "clap",
@@ -3599,7 +3590,7 @@ checksum = "b9dc246ef72490c348c62b93c06989605dc074e285657501c0aaa02d73c5b408"
 
 [[package]]
 name = "hanzo-audio"
-version = "1.7.101"
+version = "1.7.107"
 dependencies = [
  "anyhow",
  "apodize",
@@ -3688,7 +3679,7 @@ dependencies = [
 
 [[package]]
 name = "hanzo-engine"
-version = "1.7.101"
+version = "1.7.107"
 dependencies = [
  "ahash",
  "akin",
@@ -3831,7 +3822,7 @@ dependencies = [
 
 [[package]]
 name = "hanzo-llm-mcp"
-version = "1.7.101"
+version = "1.7.107"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -3851,7 +3842,7 @@ dependencies = [
 
 [[package]]
 name = "hanzo-macros"
-version = "1.7.101"
+version = "1.7.107"
 dependencies = [
  "darling 0.23.0",
  "proc-macro2",
@@ -3955,7 +3946,7 @@ dependencies = [
 
 [[package]]
 name = "hanzo-paged-attn"
-version = "1.7.101"
+version = "1.7.107"
 dependencies = [
  "anyhow",
  "cudaforge",
@@ -3971,7 +3962,7 @@ dependencies = [
 
 [[package]]
 name = "hanzo-quant"
-version = "1.7.101"
+version = "1.7.107"
 dependencies = [
  "byteorder",
  "cudaforge",
@@ -4011,7 +4002,7 @@ dependencies = [
 
 [[package]]
 name = "hanzo-sandbox"
-version = "1.7.101"
+version = "1.7.107"
 dependencies = [
  "anyhow",
  "itoa",
@@ -4027,15 +4018,15 @@ dependencies = [
 
 [[package]]
 name = "hanzo-server-core"
-version = "1.7.101"
+version = "1.7.107"
 dependencies = [
  "anyhow",
  "axum",
  "base64 0.22.1",
+ "clap",
  "data-url",
  "dirs 6.0.0",
  "either",
- "enso",
  "futures",
  "hanzo-3d",
  "hanzo-engine",
@@ -4058,7 +4049,7 @@ dependencies = [
 
 [[package]]
 name = "hanzo-train"
-version = "1.7.101"
+version = "1.7.107"
 dependencies = [
  "anyhow",
  "hanzo-ml",
@@ -4095,7 +4086,7 @@ dependencies = [
 
 [[package]]
 name = "hanzo-vision"
-version = "1.7.101"
+version = "1.7.107"
 dependencies = [
  "hanzo-ml",
  "image",
@@ -11790,8 +11781,9 @@ dependencies = [
 
 [[package]]
 name = "zapd"
-version = "1.1.5"
-source = "git+https://github.com/zap-proto/zapd?tag=v1.1.5#70c1c1699930fa7c7d16af64c6a21de2c3c0f850"
+version = "1.1.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3f02c7ff011e853d1ed6723782a40d6f4cbb70c109e9e4ed85317ce358a60c22"
 dependencies = [
  "directories",
  "futures-util",
@@ -11802,6 +11794,7 @@ dependencies = [
  "tokio",
  "tokio-tungstenite 0.30.0",
  "tracing",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

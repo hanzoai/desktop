@@ -69,8 +69,12 @@ pub async fn kill_existing_processes_using_ports(
         let processes = listeners::get_processes_by_port(port)
             .map_err(|e| format!("Failed to get processes for port {}: {}", port, e))?;
 
-        // Kill all existing processes using the same port
+        // Kill all existing processes using the same port (skip OS idle/system PIDs and self)
+        let self_pid = std::process::id();
         for process in processes {
+            if process.pid == 0 || (cfg!(windows) && process.pid == 4) || process.pid == self_pid {
+                continue;
+            }
             log::info!(
                 "terminating process: PID={}, Name={}",
                 process.pid, process.name

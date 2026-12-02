@@ -6,6 +6,7 @@ use std::path::PathBuf;
 // ollama_process_handler modules are intentionally NOT imported here so no
 // ollama lifecycle code can run during startup/shutdown/restart.
 use super::process_handlers::hanzo_node_process_handler::HanzoNodeProcessHandler;
+use super::process_handlers::process_handler::ProcessHandlerEvent;
 use crate::local_hanzo_node::hanzo_node_options::HanzoNodeOptions;
 use crate::models::embedding_model;
 use anyhow::Result;
@@ -17,6 +18,7 @@ use tauri::AppHandle;
 use tauri::Manager;
 use tokio::sync::broadcast;
 use tokio::sync::mpsc::channel;
+use tokio::sync::Mutex;
 
 #[derive(Serialize, Deserialize, Clone)]
 pub enum HanzoNodeManagerEvent {
@@ -47,27 +49,109 @@ pub enum HanzoNodeManagerEvent {
     EngineStopError { error: String },
 }
 
+#[cfg(windows)]
+fn hide_console(cmd: &mut std::process::Command) {
+    use std::os::windows::process::CommandExt;
+    cmd.creation_flags(0x0800_0000);
+}
+
+#[cfg(not(windows))]
+fn hide_console(_cmd: &mut std::process::Command) {}
+
+fn resolve_engine_bin() -> String {
+    if let Ok(explicit) = std::env::var("HANZO_ENGINE_BIN") {
+        if !explicit.is_empty() {
+            return explicit;
+        }
+    }
+    let ext = std::env::consts::EXE_SUFFIX;
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            candidates.push(dir.join(format!("hanzo-server{ext}")));
+            candidates.push(dir.join(format!("hanzo-engine{ext}")));
+        }
+    }
+    if let Some(home) = dirs::home_dir() {
+        candidates.push(home.join(".local").join("bin").join(format!("hanzo-server{ext}")));
+        candidates.push(home.join(".local").join("bin").join(format!("hanzo-engine{ext}")));
+        candidates.push(
+            home.join("work")
+                .join("hanzo")
+                .join("engine")
+                .join("target")
+                .join("release")
+                .join(format!("hanzo-server{ext}")),
+        );
+    }
+    for c in candidates {
+        if c.is_file() {
+            return c.to_string_lossy().into_owned();
+        }
+    }
+    format!("hanzo-server{ext}")
+}
+
+fn ollama_candidates() -> Vec<String> {
+    let mut out = vec![format!("ollama{}", std::env::consts::EXE_SUFFIX)];
+    #[cfg(windows)]
+    if let Some(local) = dirs::data_local_dir() {
+        let win_ollama = local.join("Programs").join("Ollama").join("ollama.exe");
+        if win_ollama.is_file() {
+            out.insert(0, win_ollama.to_string_lossy().into_owned());
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        out.push("/opt/homebrew/bin/ollama".to_string());
+        out.push("/usr/local/bin/ollama".to_string());
+    }
+    out
+}
+
 pub struct HanzoNodeManager {
     hanzo_node_process: HanzoNodeProcessHandler,
     event_broadcaster: broadcast::Sender<HanzoNodeManagerEvent>,
     app_resource_dir: PathBuf,
     llm_models_path: PathBuf,
+    /// Serializes concurrent spawn/kill operations without holding an outer RwLock
+    /// write guard across 60s health-check loops (which previously froze read-only IPC).
+    lifecycle_lock: Mutex<()>,
     /// Child handle for the daemon-managed inference engine (hanzo-engine /
     /// mistral.rs). `None` when no engine was spawned by us (e.g. one was
     /// already running and got reused).
-    engine_child: Option<std::process::Child>,
+    engine_child: Mutex<Option<std::process::Child>>,
     /// Child handle for the daemon-managed embedding engine (latest Zen, 1024-dim).
-    embed_child: Option<std::process::Child>,
+    embed_child: Mutex<Option<std::process::Child>>,
 }
 
 impl HanzoNodeManager {
     pub(crate) fn new(app: AppHandle, app_resource_dir: PathBuf, app_data_dir: PathBuf) -> Self {
-        let (hanzo_node_sender, _hanzo_node_receiver) = channel(100);
-        let (event_broadcaster, _) = broadcast::channel(10);
+        let (hanzo_node_sender, mut hanzo_node_receiver) = channel(100);
+        let (event_broadcaster, _) = broadcast::channel(32);
         let llm_models_path = app
             .path()
             .resolve("llm-models", BaseDirectory::Resource)
-            .unwrap();
+            .unwrap_or_else(|_| app_resource_dir.join("llm-models"));
+
+        let broadcaster_clone = event_broadcaster.clone();
+        tauri::async_runtime::spawn(async move {
+            while let Some(evt) = hanzo_node_receiver.recv().await {
+                match evt {
+                    ProcessHandlerEvent::Started => {
+                        let _ = broadcaster_clone.send(HanzoNodeManagerEvent::HanzoNodeStarted);
+                    }
+                    ProcessHandlerEvent::Stopped => {
+                        let _ = broadcaster_clone.send(HanzoNodeManagerEvent::HanzoNodeStopped);
+                    }
+                    ProcessHandlerEvent::Error(error) => {
+                        let _ = broadcaster_clone
+                            .send(HanzoNodeManagerEvent::HanzoNodeStartError { error });
+                    }
+                }
+            }
+        });
+
         // No OllamaProcessHandler is constructed: ollama is retired and the
         // desktop never starts or kills it.
         HanzoNodeManager {
@@ -80,8 +164,9 @@ impl HanzoNodeManager {
             event_broadcaster,
             app_resource_dir,
             llm_models_path,
-            engine_child: None,
-            embed_child: None,
+            lifecycle_lock: Mutex::new(()),
+            engine_child: Mutex::new(None),
+            embed_child: Mutex::new(None),
         }
     }
 
@@ -117,27 +202,30 @@ impl HanzoNodeManager {
             return Ok(None);
         }
 
-        let bin = std::env::var("HANZO_ENGINE_BIN").unwrap_or_else(|_| {
-            std::env::current_exe()
-                .ok()
-                .and_then(|exe| exe.parent().map(|dir| dir.join("hanzo-server")))
-                .filter(|p| p.exists())
-                .map(|p| p.to_string_lossy().into_owned())
-                .unwrap_or_else(|| "hanzo-server".to_string())
-        });
+        let bin = resolve_engine_bin();
+        let is_cli_engine = std::path::Path::new(&bin)
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .is_some_and(|s| s.eq_ignore_ascii_case("hanzo-engine"));
         let model =
             std::env::var("HANZO_ENGINE_MODEL").unwrap_or_else(|_| "Qwen/Qwen3-0.6B".to_string());
-        // Chat model. Default to the real zen chat model `zen-eco-3b-agent` (a GGUF;
-        // agent-tuned, a great fit for this agent app). When a GGUF file is configured the
-        // engine loads it with its EMBEDDED chat template — do NOT pass a template override
-        // (`-c`/`-j`), which yields garbage. Set HANZO_ENGINE_GGUF_FILE="" to fall back to
-        // the safetensors `run -m HANZO_ENGINE_MODEL` path (e.g. Qwen3-0.6B).
+        // Chat model. Default to the zen chat GGUF (`zen-eco-4b-agent`). When a GGUF file is
+        // configured the engine loads it with its EMBEDDED chat template — do NOT pass a
+        // template override (`-c`/`-j`), which yields garbage. Set HANZO_ENGINE_GGUF_FILE=""
+        // to fall back to the safetensors `run -m HANZO_ENGINE_MODEL` path (e.g. Qwen3-0.6B).
         let gguf_repo = std::env::var("HANZO_ENGINE_GGUF_REPO")
             .unwrap_or_else(|_| "zenlm/zen-eco-4b-agent-gguf".to_string());
         let gguf_file = std::env::var("HANZO_ENGINE_GGUF_FILE")
-            .unwrap_or_else(|_| "zen-eco-3b-agent-q4_k_m.gguf".to_string());
+            .unwrap_or_else(|_| "zen-eco-4b-agent-q4_k_m.gguf".to_string());
 
         let mut cmd = std::process::Command::new(&bin);
+        hide_console(&mut cmd);
+        cmd.stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null());
+        if is_cli_engine {
+            cmd.arg("serve");
+        }
         cmd.arg("--port").arg(&port);
         if !gguf_file.is_empty() {
             log::info!(
@@ -167,9 +255,12 @@ impl HanzoNodeManager {
                 // Fallback: if hanzo-server is not installed, ensure local Ollama runtime
                 // (:11434) is running if available on the system so local models work out of the box.
                 if !Self::engine_up("http://127.0.0.1:11434/api/tags").await {
-                    for candidate in ["ollama", "/opt/homebrew/bin/ollama", "/usr/local/bin/ollama"] {
-                        if let Ok(child) = std::process::Command::new(candidate)
+                    for candidate in ollama_candidates() {
+                        let mut ocmd = std::process::Command::new(&candidate);
+                        hide_console(&mut ocmd);
+                        if let Ok(child) = ocmd
                             .arg("serve")
+                            .stdin(std::process::Stdio::null())
                             .stdout(std::process::Stdio::null())
                             .stderr(std::process::Stdio::null())
                             .spawn()
@@ -187,14 +278,15 @@ impl HanzoNodeManager {
         }
     }
 
-    pub async fn spawn(&mut self) -> Result<(), String> {
+    pub async fn spawn(&self) -> Result<(), String> {
+        let _lifecycle = self.lifecycle_lock.lock().await;
         // Daemon-managed inference engine (hanzo-engine / mistral.rs on the GPU)
         // replaces Ollama. The node daemon owns the engine lifecycle; if one is
         // already listening on the engine port we detect and reuse it.
         self.emit_event(HanzoNodeManagerEvent::StartingEngine);
         match self.spawn_engine().await {
             Ok(child) => {
-                self.engine_child = child;
+                *self.engine_child.lock().await = child;
                 self.emit_event(HanzoNodeManagerEvent::EngineStarted);
             }
             Err(e) => {
@@ -213,14 +305,25 @@ impl HanzoNodeManager {
             if Self::engine_up(&emodels).await {
                 log::info!("embedding engine already on :{}, reusing it", eport);
             } else {
-                let ebin = std::env::var("HANZO_ENGINE_BIN")
-                    .unwrap_or_else(|_| "hanzo-server".to_string());
+                let ebin = resolve_engine_bin();
+                let is_cli_engine = std::path::Path::new(&ebin)
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .is_some_and(|s| s.eq_ignore_ascii_case("hanzo-engine"));
                 let emodel = std::env::var("HANZO_EMBED_MODEL")
                     .unwrap_or_else(|_| "zenlm/zen-embedding-0.6B".to_string());
                 let earch = std::env::var("HANZO_EMBED_ARCH")
                     .unwrap_or_else(|_| "qwen3embedding".to_string());
                 log::info!("starting embedding engine `{}` ({}) on :{}", ebin, emodel, eport);
-                match std::process::Command::new(&ebin)
+                let mut ecmd = std::process::Command::new(&ebin);
+                hide_console(&mut ecmd);
+                ecmd.stdin(std::process::Stdio::null())
+                    .stdout(std::process::Stdio::null())
+                    .stderr(std::process::Stdio::null());
+                if is_cli_engine {
+                    ecmd.arg("serve");
+                }
+                match ecmd
                     .arg("--port")
                     .arg(&eport)
                     .arg("embedding")
@@ -230,7 +333,7 @@ impl HanzoNodeManager {
                     .arg(&earch)
                     .spawn()
                 {
-                    Ok(c) => self.embed_child = Some(c),
+                    Ok(c) => *self.embed_child.lock().await = Some(c),
                     Err(e) => log::error!("failed to spawn embedding engine ({}): {}", ebin, e),
                 }
             }
@@ -242,7 +345,7 @@ impl HanzoNodeManager {
                 self.emit_event(HanzoNodeManagerEvent::HanzoNodeStarted);
             }
             Err(e) => {
-                self.kill().await;
+                self.kill_inner().await;
                 self.emit_event(HanzoNodeManagerEvent::HanzoNodeStartError {
                     error: e.clone(),
                 });
@@ -252,24 +355,27 @@ impl HanzoNodeManager {
         Ok(())
     }
 
-    pub async fn kill(&mut self) {
+    pub async fn kill(&self) {
+        let _lifecycle = self.lifecycle_lock.lock().await;
+        self.kill_inner().await;
+    }
+
+    async fn kill_inner(&self) {
         self.emit_event(HanzoNodeManagerEvent::StoppingHanzoNode);
         self.hanzo_node_process.kill().await;
         self.emit_event(HanzoNodeManagerEvent::HanzoNodeStopped);
         self.emit_event(HanzoNodeManagerEvent::StoppingEngine);
-        // Stop the daemon-managed engine (only if we started it).
-        if let Some(mut child) = self.engine_child.take() {
+        // Stop the daemon-managed engine (only if we started it), killing the process tree.
+        if let Some(mut child) = self.engine_child.lock().await.take() {
+            let _ = kill_tree::tokio::kill_tree(child.id()).await;
             let _ = child.kill();
             let _ = child.wait();
         }
-        if let Some(mut child) = self.embed_child.take() {
+        if let Some(mut child) = self.embed_child.lock().await.take() {
+            let _ = kill_tree::tokio::kill_tree(child.id()).await;
             let _ = child.kill();
             let _ = child.wait();
         }
-        // Ollama retired: nothing to kill. We do NOT pkill `ollama`/
-        // `ollama_llama_server` nor sweep port 11435 — that machinery is what
-        // produced the startup churn ("[ollama] no process is running to kill",
-        // "failed to terminate process 'ollama_llama_se'").
         self.emit_event(HanzoNodeManagerEvent::EngineStopped);
     }
 
@@ -308,12 +414,12 @@ impl HanzoNodeManager {
         self.hanzo_node_process.set_options(options)
     }
 
-    fn emit_event(&mut self, new_event: HanzoNodeManagerEvent) {
+    fn emit_event(&self, new_event: HanzoNodeManagerEvent) {
         let _ = self.event_broadcaster.send(new_event);
     }
 
     pub fn subscribe_to_events(
-        &mut self,
+        &self,
     ) -> tokio::sync::broadcast::Receiver<HanzoNodeManagerEvent> {
         self.event_broadcaster.subscribe()
     }
