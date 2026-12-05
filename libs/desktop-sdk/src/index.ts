@@ -15,19 +15,25 @@ export {
 } from './oauth-loopback';
 
 export {
+  DEFAULT_CLOUD_API_URL,
   DEFAULT_HANZOD_ENGINE_URL,
   DEFAULT_HANZOD_URL,
   DEFAULT_LOCAL_ENGINE_URL,
   DEFAULT_LOCAL_MODEL,
+  fetchCapabilities,
   fetchEngineModels,
   fitsSystemRam,
   formatBytes,
   memoryNeededGb,
   probeEngineHealth,
   probeLocalPrivateAI,
+  resolveRuntimeEndpoint,
   sendChatCompletion,
+  type CapabilitiesResponse,
+  type CapabilityEntry,
   type ChatMessage,
   type EngineHealth,
+  type PlacementPolicy,
 } from './local-engine';
 
 export {

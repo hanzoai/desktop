@@ -1,12 +1,15 @@
 /**
- * Lightweight client for connecting desktop apps to any local or remote
- * OpenAI-compatible inference server (for example hanzo-engine, llama.cpp,
- * Ollama, or vLLM) with zero proprietary cloud dependencies.
+ * Canonical client for connecting desktop apps to the unified `/v1/*` Hanzo
+ * runtime (`hanzod`, local `cloud`, or explicitly authorized Hanzo Cloud)
+ * under HIP-0119 and HIP-0510 placement policy.
  */
+
+export type PlacementPolicy = 'private' | 'sovereign' | 'hybrid' | 'cloud';
 
 export const DEFAULT_LOCAL_ENGINE_URL = 'http://127.0.0.1:36900';
 export const DEFAULT_HANZOD_URL = 'http://127.0.0.1:3690';
 export const DEFAULT_HANZOD_ENGINE_URL = 'http://127.0.0.1:3690/v1/engine';
+export const DEFAULT_CLOUD_API_URL = 'https://api.hanzo.ai';
 export const DEFAULT_LOCAL_MODEL = 'zen7';
 
 export interface EngineHealth {
@@ -15,9 +18,79 @@ export interface EngineHealth {
   models: string[];
 }
 
+export interface CapabilityEntry {
+  available: boolean;
+  streaming?: boolean;
+  reason?: string;
+}
+
+export interface CapabilitiesResponse {
+  api_version: '1';
+  placement: PlacementPolicy;
+  capabilities: Record<string, CapabilityEntry>;
+}
+
 export interface ChatMessage {
   role: 'system' | 'user' | 'assistant';
   content: string;
+}
+
+/**
+ * Single endpoint resolver (HIP-0119 §3a / HIP-0510).
+ * Authentication/bearer presence NEVER upgrades `private` or `sovereign` to
+ * remote cloud execution.
+ */
+export function resolveRuntimeEndpoint(opts: {
+  placement?: PlacementPolicy;
+  localUrl?: string;
+  cloudUrl?: string;
+} = {}): { placement: PlacementPolicy; baseUrl: string } {
+  const placement: PlacementPolicy = opts.placement ?? 'private';
+  const localUrl = (opts.localUrl || DEFAULT_HANZOD_URL).trim().replace(/\/+$/, '');
+  const cloudUrl = (opts.cloudUrl || DEFAULT_CLOUD_API_URL).trim().replace(/\/+$/, '');
+  if (placement === 'cloud') {
+    return { placement, baseUrl: cloudUrl };
+  }
+  return { placement, baseUrl: localUrl };
+}
+
+/**
+ * Discovers runtime capabilities via canonical `GET /v1/capabilities`.
+ */
+export async function fetchCapabilities(opts: {
+  baseUrl?: string;
+  placement?: PlacementPolicy;
+  timeoutMs?: number;
+} = {}): Promise<CapabilitiesResponse> {
+  const placement: PlacementPolicy = opts.placement ?? 'private';
+  const clean = (opts.baseUrl || resolveRuntimeEndpoint({ placement }).baseUrl).replace(/\/+$/, '');
+  const timeoutMs = opts.timeoutMs ?? 1_500;
+  try {
+    const res = await fetch(`${clean}/v1/capabilities`, {
+      headers: { 'X-Hanzo-Placement': placement },
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (res.ok) {
+      const data = (await res.json()) as Partial<CapabilitiesResponse>;
+      if (data?.api_version === '1' && data.capabilities) {
+        return {
+          api_version: '1',
+          placement: data.placement ?? placement,
+          capabilities: data.capabilities,
+        };
+      }
+    }
+  } catch {
+    // fall through to offline capability state
+  }
+  return {
+    api_version: '1',
+    placement,
+    capabilities: {
+      chat: { available: false, streaming: true, reason: 'runtime_unreachable' },
+      embeddings: { available: false, reason: 'runtime_unreachable' },
+    },
+  };
 }
 
 /**
@@ -78,7 +151,7 @@ export async function probeEngineHealth(
     const models = await fetchEngineModels(clean, timeoutMs);
     return { online: true, baseUrl: clean, models };
   } catch {
-    for (const path of ['/healthz', '/health']) {
+    for (const path of ['/v1/capabilities', '/healthz', '/health']) {
       try {
         const health = await fetch(`${clean}${path}`, {
           signal: AbortSignal.timeout(timeoutMs),
@@ -95,42 +168,53 @@ export async function probeEngineHealth(
 }
 
 /**
- * Probes local private AI runtimes (`hanzod` on :3690 first, then standalone
- * `hanzo engine` on :1234 / :36900) for Open Source Edition with local private
- * Zen 7 AI — zero cloud account or API key required.
+ * Probes the single local runtime (`hanzod` / configured native runtime) for
+ * Open Source Edition with local private Zen 7 AI — zero cloud account or API
+ * key required.
  */
-export async function probeLocalPrivateAI(timeoutMs = 1_500): Promise<EngineHealth> {
-  for (const candidate of [
-    DEFAULT_HANZOD_ENGINE_URL,
-    DEFAULT_HANZOD_URL,
-    'http://127.0.0.1:1234',
-    DEFAULT_LOCAL_ENGINE_URL,
-  ]) {
-    const res = await probeEngineHealth(candidate, timeoutMs);
-    if (res.online) return res;
+export async function probeLocalPrivateAI(
+  timeoutMs = 1_500,
+  baseUrl = DEFAULT_HANZOD_URL,
+): Promise<EngineHealth> {
+  const resolved = resolveRuntimeEndpoint({ placement: 'private', localUrl: baseUrl });
+  const primary = await probeEngineHealth(resolved.baseUrl, timeoutMs);
+  if (primary.online) return primary;
+  if (baseUrl === DEFAULT_HANZOD_URL) {
+    return probeEngineHealth(DEFAULT_LOCAL_ENGINE_URL, timeoutMs);
   }
-  return { online: false, baseUrl: DEFAULT_HANZOD_URL, models: [] };
+  return primary;
 }
 
 /**
- * Sends a non-streaming chat completion request to an OpenAI-compatible endpoint.
+ * Sends a chat completion request to canonical `POST /v1/chat/completions`.
+ * Supports both SSE streaming (`stream: true` + `onDelta`) and JSON responses
+ * under the exact same contract.
  */
 export async function sendChatCompletion({
-  baseUrl = DEFAULT_LOCAL_ENGINE_URL,
+  baseUrl,
+  placement = 'private',
   apiKey,
-  model,
+  model = DEFAULT_LOCAL_MODEL,
   messages,
+  stream,
+  onDelta,
   signal,
 }: {
   baseUrl?: string;
+  placement?: PlacementPolicy;
   apiKey?: string;
-  model: string;
+  model?: string;
   messages: ChatMessage[];
+  stream?: boolean;
+  onDelta?: (delta: string) => void;
   signal?: AbortSignal;
 }): Promise<string> {
-  const clean = baseUrl.replace(/\/+$/, '');
+  const clean = (baseUrl || resolveRuntimeEndpoint({ placement }).baseUrl).replace(/\/+$/, '');
+  const wantStream = stream ?? Boolean(onDelta);
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
+    Accept: wantStream ? 'text/event-stream, application/json' : 'application/json',
+    'X-Hanzo-Placement': placement,
   };
   if (apiKey) {
     headers.Authorization = `Bearer ${apiKey}`;
@@ -138,11 +222,44 @@ export async function sendChatCompletion({
   const res = await fetch(`${clean}/v1/chat/completions`, {
     method: 'POST',
     headers,
-    body: JSON.stringify({ model, messages, stream: false }),
+    body: JSON.stringify({ model, messages, stream: wantStream }),
     signal,
   });
   if (!res.ok) {
     throw new Error(`Chat request failed with HTTP ${res.status}`);
+  }
+  const contentType = res.headers.get('content-type') || '';
+  if (contentType.includes('text/event-stream') && res.body) {
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    let full = '';
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split('\n');
+      buffer = lines.pop() ?? '';
+      for (const rawLine of lines) {
+        const line = rawLine.trim();
+        if (!line.startsWith('data:')) continue;
+        const payload = line.slice(5).trim();
+        if (!payload || payload === '[DONE]') continue;
+        try {
+          const chunk = JSON.parse(payload) as {
+            choices?: Array<{ delta?: { content?: string }; message?: { content?: string } }>;
+          };
+          const delta = chunk.choices?.[0]?.delta?.content ?? chunk.choices?.[0]?.message?.content ?? '';
+          if (delta) {
+            full += delta;
+            onDelta?.(delta);
+          }
+        } catch {
+          // ignore non-JSON keepalive lines
+        }
+      }
+    }
+    return full;
   }
   const body = (await res.json()) as {
     choices?: Array<{ message?: { content?: string } }>;
