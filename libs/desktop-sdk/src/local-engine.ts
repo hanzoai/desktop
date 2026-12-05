@@ -5,6 +5,9 @@
  */
 
 export const DEFAULT_LOCAL_ENGINE_URL = 'http://127.0.0.1:36900';
+export const DEFAULT_HANZOD_URL = 'http://127.0.0.1:3690';
+export const DEFAULT_HANZOD_ENGINE_URL = 'http://127.0.0.1:3690/v1/engine';
+export const DEFAULT_LOCAL_MODEL = 'zen7';
 
 export interface EngineHealth {
   online: boolean;
@@ -84,6 +87,17 @@ export async function probeEngineHealth(
       return { online: false, baseUrl: clean, models: [] };
     }
   }
+}
+
+/**
+ * Probes local private AI runtimes (`hanzod` on :3690 first, then standalone
+ * `hanzo-engine` on :36900) for Open Source Edition with local private Zen 7 AI
+ * — zero cloud account or API key required.
+ */
+export async function probeLocalPrivateAI(timeoutMs = 1_500): Promise<EngineHealth> {
+  const hanzod = await probeEngineHealth(DEFAULT_HANZOD_ENGINE_URL, timeoutMs);
+  if (hanzod.online) return hanzod;
+  return probeEngineHealth(DEFAULT_LOCAL_ENGINE_URL, timeoutMs);
 }
 
 /**

@@ -15,12 +15,16 @@ export {
 } from './oauth-loopback';
 
 export {
+  DEFAULT_HANZOD_ENGINE_URL,
+  DEFAULT_HANZOD_URL,
   DEFAULT_LOCAL_ENGINE_URL,
+  DEFAULT_LOCAL_MODEL,
   fetchEngineModels,
   fitsSystemRam,
   formatBytes,
   memoryNeededGb,
   probeEngineHealth,
+  probeLocalPrivateAI,
   sendChatCompletion,
   type ChatMessage,
   type EngineHealth,
