@@ -78,26 +78,38 @@ export async function probeEngineHealth(
     const models = await fetchEngineModels(clean, timeoutMs);
     return { online: true, baseUrl: clean, models };
   } catch {
-    try {
-      const health = await fetch(`${clean}/health`, {
-        signal: AbortSignal.timeout(timeoutMs),
-      });
-      return { online: health.ok, baseUrl: clean, models: [] };
-    } catch {
-      return { online: false, baseUrl: clean, models: [] };
+    for (const path of ['/healthz', '/health']) {
+      try {
+        const health = await fetch(`${clean}${path}`, {
+          signal: AbortSignal.timeout(timeoutMs),
+        });
+        if (health.ok) {
+          return { online: true, baseUrl: clean, models: [] };
+        }
+      } catch {
+        // try next health probe path
+      }
     }
+    return { online: false, baseUrl: clean, models: [] };
   }
 }
 
 /**
  * Probes local private AI runtimes (`hanzod` on :3690 first, then standalone
- * `hanzo-engine` on :36900) for Open Source Edition with local private Zen 7 AI
- * — zero cloud account or API key required.
+ * `hanzo engine` on :1234 / :36900) for Open Source Edition with local private
+ * Zen 7 AI — zero cloud account or API key required.
  */
 export async function probeLocalPrivateAI(timeoutMs = 1_500): Promise<EngineHealth> {
-  const hanzod = await probeEngineHealth(DEFAULT_HANZOD_ENGINE_URL, timeoutMs);
-  if (hanzod.online) return hanzod;
-  return probeEngineHealth(DEFAULT_LOCAL_ENGINE_URL, timeoutMs);
+  for (const candidate of [
+    DEFAULT_HANZOD_ENGINE_URL,
+    DEFAULT_HANZOD_URL,
+    'http://127.0.0.1:1234',
+    DEFAULT_LOCAL_ENGINE_URL,
+  ]) {
+    const res = await probeEngineHealth(candidate, timeoutMs);
+    if (res.online) return res;
+  }
+  return { online: false, baseUrl: DEFAULT_HANZOD_URL, models: [] };
 }
 
 /**
