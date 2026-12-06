@@ -66,7 +66,7 @@ export async function fetchCapabilities(opts: {
   const clean = (opts.baseUrl || resolveRuntimeEndpoint({ placement }).baseUrl).replace(/\/+$/, '');
   const timeoutMs = opts.timeoutMs ?? 1_500;
   try {
-    const res = await fetch(`${clean}/v1/capabilities`, {
+    const res = await fetch(`${clean}/v1/platform/capabilities`, {
       headers: { 'X-Hanzo-Placement': placement },
       signal: AbortSignal.timeout(timeoutMs),
     });
@@ -122,9 +122,11 @@ export function formatBytes(bytes: number): string {
 export async function fetchEngineModels(
   baseUrl = DEFAULT_LOCAL_ENGINE_URL,
   timeoutMs = 2_000,
+  protocolAdapter: 'canonical' | 'openai' = 'canonical',
 ): Promise<string[]> {
   const clean = baseUrl.replace(/\/+$/, '');
-  const res = await fetch(`${clean}/v1/models`, {
+  const path = protocolAdapter === 'openai' ? '/v1/models' : '/v1/ai/models';
+  const res = await fetch(`${clean}${path}`, {
     signal: AbortSignal.timeout(timeoutMs),
   });
   if (!res.ok) {
@@ -139,19 +141,20 @@ export async function fetchEngineModels(
 }
 
 /**
- * Probes an OpenAI-compatible local inference server and returns its online
- * status alongside discovered model IDs.
+ * Probes a Hanzo `/v1/<svc>` runtime (or explicit external OpenAI-compatible
+ * engine) and returns its online status alongside discovered model IDs.
  */
 export async function probeEngineHealth(
   baseUrl = DEFAULT_LOCAL_ENGINE_URL,
   timeoutMs = 1_500,
+  protocolAdapter: 'canonical' | 'openai' = 'canonical',
 ): Promise<EngineHealth> {
   const clean = baseUrl.replace(/\/+$/, '');
   try {
-    const models = await fetchEngineModels(clean, timeoutMs);
+    const models = await fetchEngineModels(clean, timeoutMs, protocolAdapter);
     return { online: true, baseUrl: clean, models };
   } catch {
-    for (const path of ['/v1/capabilities', '/healthz', '/health']) {
+    for (const path of ['/v1/platform/health', '/v1/platform/capabilities', '/healthz']) {
       try {
         const health = await fetch(`${clean}${path}`, {
           signal: AbortSignal.timeout(timeoutMs),
@@ -193,6 +196,7 @@ export async function probeLocalPrivateAI(
 export async function sendChatCompletion({
   baseUrl,
   placement = 'private',
+  protocolAdapter = 'canonical',
   apiKey,
   model = DEFAULT_LOCAL_MODEL,
   messages,
@@ -202,6 +206,7 @@ export async function sendChatCompletion({
 }: {
   baseUrl?: string;
   placement?: PlacementPolicy;
+  protocolAdapter?: 'canonical' | 'openai';
   apiKey?: string;
   model?: string;
   messages: ChatMessage[];
@@ -210,6 +215,7 @@ export async function sendChatCompletion({
   signal?: AbortSignal;
 }): Promise<string> {
   const clean = (baseUrl || resolveRuntimeEndpoint({ placement }).baseUrl).replace(/\/+$/, '');
+  const chatPath = protocolAdapter === 'openai' ? '/v1/chat/completions' : '/v1/ai/chat/completions';
   const wantStream = stream ?? Boolean(onDelta);
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
@@ -219,7 +225,7 @@ export async function sendChatCompletion({
   if (apiKey) {
     headers.Authorization = `Bearer ${apiKey}`;
   }
-  const res = await fetch(`${clean}/v1/chat/completions`, {
+  const res = await fetch(`${clean}${chatPath}`, {
     method: 'POST',
     headers,
     body: JSON.stringify({ model, messages, stream: wantStream }),

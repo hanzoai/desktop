@@ -46,13 +46,13 @@ describe('@hanzo/desktop-sdk runtime and local-engine helpers', () => {
   it('probes an OpenAI-compatible engine and sends chat completions', async () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = String(input);
-      if (url.endsWith('/v1/models')) {
+      if (url.endsWith('/v1/ai/models')) {
         return new Response(JSON.stringify({ data: [{ id: 'zen-mini' }] }), {
           status: 200,
           headers: { 'Content-Type': 'application/json' },
         });
       }
-      if (url.endsWith('/v1/chat/completions')) {
+      if (url.endsWith('/v1/ai/chat/completions')) {
         return new Response(
           JSON.stringify({
             choices: [{ message: { content: 'Hello from local engine!' } }],
@@ -96,7 +96,7 @@ describe('@hanzo/desktop-sdk runtime and local-engine helpers', () => {
     const encoder = new TextEncoder();
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = String(input);
-      if (url.endsWith('/v1/capabilities')) {
+      if (url.endsWith('/v1/platform/capabilities')) {
         return new Response(
           JSON.stringify({
             api_version: '1',
@@ -106,7 +106,7 @@ describe('@hanzo/desktop-sdk runtime and local-engine helpers', () => {
           { status: 200, headers: { 'Content-Type': 'application/json' } },
         );
       }
-      if (url.endsWith('/v1/chat/completions')) {
+      if (url.endsWith('/v1/ai/chat/completions')) {
         const stream = new ReadableStream({
           start(controller) {
             controller.enqueue(encoder.encode('data: {"choices":[{"delta":{"content":"Streamed "}}]}\n\n'));
