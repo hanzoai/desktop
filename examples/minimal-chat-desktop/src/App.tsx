@@ -23,10 +23,12 @@ export function App() {
   });
   const [model, setModel] = useState('default');
   const [prompt, setPrompt] = useState('');
-  const [busy, setBusy] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [pendingMessage, setPendingMessage] = useState<ChatMessage | null>(null);
   const [projects, setProjects] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const busy = pendingMessage !== null;
+  const visibleMessages = pendingMessage ? [...messages, pendingMessage] : messages;
 
   const refreshEngine = async (targetUrl = engineUrl) => {
     const next = await probeEngineHealth(targetUrl);
@@ -48,10 +50,10 @@ export function App() {
     const trimmed = prompt.trim();
     if (!trimmed || busy) return;
     setError(null);
-    const nextHistory: ChatMessage[] = [...messages, { role: 'user', content: trimmed }];
-    setMessages(nextHistory);
+    const userMessage: ChatMessage = { role: 'user', content: trimmed };
+    const nextHistory = [...messages, userMessage];
+    setPendingMessage(userMessage);
     setPrompt('');
-    setBusy(true);
     try {
       const reply = await sendChatCompletion({
         baseUrl: engineUrl,
@@ -60,9 +62,10 @@ export function App() {
       });
       setMessages([...nextHistory, { role: 'assistant', content: reply }]);
     } catch (err) {
+      setPrompt((draft) => draft || prompt);
       setError(err instanceof Error ? err.message : String(err));
     } finally {
-      setBusy(false);
+      setPendingMessage(null);
     }
   };
 
@@ -112,13 +115,13 @@ export function App() {
         ) : null}
 
         <section aria-label="Conversation" className="starter-messages">
-          {messages.length === 0 ? (
+          {visibleMessages.length === 0 ? (
             <p style={{ margin: 0, opacity: 0.65, fontSize: 14 }}>
               Point at any local OpenAI-compatible inference server (such as hanzo-engine,
               Ollama, or llama.cpp) and send a message to start chatting.
             </p>
           ) : (
-            messages.map((m, idx) => (
+            visibleMessages.map((m, idx) => (
               <div className="starter-msg" data-role={m.role} key={idx}>
                 {m.content}
               </div>
