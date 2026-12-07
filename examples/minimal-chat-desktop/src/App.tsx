@@ -6,7 +6,9 @@ import {
   EngineStatusBadge,
   isTauriAvailable,
   probeEngineHealth,
+  resolveInferenceEndpoint,
   safeInvoke,
+  saveEndpoints,
   sendChatCompletion,
   WindowTitlebar,
   type ChatMessage,
@@ -15,10 +17,13 @@ import {
 
 export function App() {
   const brand = getBrand();
-  const [engineUrl, setEngineUrl] = useState(DEFAULT_LOCAL_ENGINE_URL);
+  const initialEngineUrl = resolveInferenceEndpoint({
+    defaults: { cloudApi: brand.cloudApi, inferenceEndpoint: DEFAULT_LOCAL_ENGINE_URL },
+  });
+  const [engineUrl, setEngineUrl] = useState(initialEngineUrl);
   const [health, setHealth] = useState<EngineHealth>({
     online: false,
-    baseUrl: DEFAULT_LOCAL_ENGINE_URL,
+    baseUrl: initialEngineUrl,
     models: [],
   });
   const [model, setModel] = useState('default');
@@ -29,6 +34,11 @@ export function App() {
   const [error, setError] = useState<string | null>(null);
 
   const refreshEngine = async (targetUrl = engineUrl) => {
+    try {
+      saveEndpoints({ inferenceEndpoint: targetUrl });
+    } catch {
+      // Allow probing/editing even if the user has not finished typing a valid URL.
+    }
     const next = await probeEngineHealth(targetUrl);
     setHealth(next);
     if (next.models.length > 0 && (model === 'default' || !next.models.includes(model))) {
@@ -37,7 +47,7 @@ export function App() {
   };
 
   useEffect(() => {
-    void refreshEngine(DEFAULT_LOCAL_ENGINE_URL);
+    void refreshEngine(initialEngineUrl);
     void safeInvoke<string[]>('list_recent_projects').then((found) => {
       if (found) setProjects(found);
     });
