@@ -11,10 +11,86 @@ api_base="${GITHUB_API_URL:-https://api.github.com}/repos/${GITHUB_REPOSITORY:-h
 upload_base="https://uploads.github.com/repos/${GITHUB_REPOSITORY:-hanzoai/desktop}"
 
 api() {
-  curl -fsS --retry 3 \
+  curl -fsS --retry 5 --retry-delay 3 --retry-all-errors --connect-timeout 20 --max-time 60 \
     -H "Authorization: Bearer $GITHUB_TOKEN" \
     -H "Accept: application/vnd.github+json" \
     -H "X-GitHub-Api-Version: 2022-11-28" "$@"
+}
+
+_backoff_sleep() {
+  local attempt=$1 base jitter
+  base=$((attempt * 3))
+  jitter=$(( (RANDOM % 4) + 1 ))
+  sleep $((base + jitter))
+}
+
+_kms_login() {
+  local endpoint=$1 attempt body code tok
+  for attempt in 1 2 3 4 5 6; do
+    body=$(mktemp)
+    code=$(curl -sS --connect-timeout 20 --max-time 30 -o "$body" -w '%{http_code}' \
+      "$endpoint/v1/kms/auth/login" -H 'Content-Type: application/json' \
+      -d "$(jq -nc --arg i "$KMS_CLIENT_ID" --arg s "$KMS_CLIENT_SECRET" '{clientId: $i, clientSecret: $s}')" \
+      2>/dev/null || printf '000')
+    tok=$(jq -r '.accessToken // empty' "$body" 2>/dev/null || true)
+    if [ "$code" = "200" ] && [ -n "$tok" ]; then
+      rm -f "$body"
+      printf '%s' "$tok"
+      return 0
+    fi
+    echo "kms login attempt $attempt/6 returned HTTP $code" >&2
+    rm -f "$body"
+    [ "$attempt" -lt 6 ] && _backoff_sleep "$attempt"
+  done
+  return 1
+}
+
+_kms_secret() {
+  local endpoint=$1 tok=$2 path=$3 attempt body code val
+  for attempt in 1 2 3 4 5 6; do
+    body=$(mktemp)
+    code=$(curl -sS --connect-timeout 20 --max-time 30 -o "$body" -w '%{http_code}' \
+      -H "Authorization: Bearer $tok" \
+      "$endpoint/v1/kms/secrets/$path?env=prod" 2>/dev/null || printf '000')
+    val=$(jq -r '.value // empty' "$body" 2>/dev/null || true)
+    if [ "$code" = "200" ] && [ -n "$val" ]; then
+      rm -f "$body"
+      printf '%s' "$val"
+      return 0
+    fi
+    rm -f "$body"
+    if [ "$code" = "404" ]; then
+      return 1
+    fi
+    echo "kms secret $path attempt $attempt/6 returned HTTP $code" >&2
+    [ "$attempt" -lt 6 ] && _backoff_sleep "$attempt"
+  done
+  return 1
+}
+
+_clone_with_retries() {
+  local label=$1 host=$2 token=$3 repo_url=$4 app_ref=$5 dest=$6 attempt http_ver
+  for attempt in 1 2 3 4 5; do
+    rm -rf "$dest"
+    # Fall back to HTTP/1.1 after attempt 2 to bypass transient HTTP/2 503/56 edge resets.
+    http_ver="HTTP/2"
+    [ "$attempt" -ge 3 ] && http_ver="HTTP/1.1"
+    if GIT_TERMINAL_PROMPT=0 \
+       GIT_CONFIG_COUNT=3 \
+       GIT_CONFIG_KEY_0="url.https://x-access-token:${token}@${host}/.insteadOf" \
+       GIT_CONFIG_VALUE_0="https://${host}/" \
+       GIT_CONFIG_KEY_1="http.version" \
+       GIT_CONFIG_VALUE_1="$http_ver" \
+       GIT_CONFIG_KEY_2="http.lowSpeedLimit" \
+       GIT_CONFIG_VALUE_2="1000" \
+       git clone --depth 1 --branch "$app_ref" "$repo_url" "$dest"; then
+      echo "fetched $app_ref from $label (attempt $attempt, $http_ver)"
+      return 0
+    fi
+    echo "clone from $label failed (attempt $attempt/5, $http_ver)" >&2
+    [ "$attempt" -lt 5 ] && _backoff_sleep "$attempt"
+  done
+  return 1
 }
 
 release_assets() { api "$api_base/releases/$1/assets?per_page=100"; }
@@ -81,35 +157,42 @@ cmd_meta() {
 }
 
 cmd_fetch() {
-  local app_ref=$1 version=$2 dest=$3 endpoint kms_tok clone_tok dec
+  local app_ref=$1 version=$2 dest=$3 endpoint forge_host kms_tok forge_tok clone_tok dec cloned=0
   endpoint="${KMS_ENDPOINT:-https://kms.hanzo.ai}"
-  kms_tok=$(curl -fsS --retry 3 "$endpoint/v1/kms/auth/login" -H 'Content-Type: application/json' \
-    -d "$(jq -nc --arg i "$KMS_CLIENT_ID" --arg s "$KMS_CLIENT_SECRET" '{clientId: $i, clientSecret: $s}')" \
-    | jq -r '.accessToken // empty')
-  [ -n "$kms_tok" ] || { echo "::error::KMS login refused" >&2; exit 1; }
-  echo "::add-mask::$kms_tok"
+  forge_host="${FORGE_HOST:-git.hanzo.ai}"
 
-  clone_tok=$(curl -fsS --retry 3 -H "Authorization: Bearer $kms_tok" \
-    "$endpoint/v1/kms/secrets/deploy/GITHUB_TOKEN?env=prod" | jq -r '.value // empty' || true)
-  [ -z "$clone_tok" ] || echo "::add-mask::$clone_tok"
+  kms_tok=$(_kms_login "$endpoint" || true)
+  [ -z "$kms_tok" ] || echo "::add-mask::$kms_tok"
+
+  forge_tok=""
+  clone_tok=""
+  if [ -n "$kms_tok" ]; then
+    forge_tok=$(_kms_secret "$endpoint" "$kms_tok" "deploy/FORGE_TOKEN" || _kms_secret "$endpoint" "$kms_tok" "deploy/GIT_TOKEN" || true)
+    [ -z "$forge_tok" ] || echo "::add-mask::$forge_tok"
+    clone_tok=$(_kms_secret "$endpoint" "$kms_tok" "deploy/GITHUB_TOKEN" || true)
+    [ -z "$clone_tok" ] || echo "::add-mask::$clone_tok"
+  else
+    echo "::warning::KMS login failed after retries; falling back to repository deploy credentials" >&2
+  fi
   [ -n "$clone_tok" ] || clone_tok="${FALLBACK_PAT:-}"
-  [ -n "$clone_tok" ] || { echo "::error::no deploy token available" >&2; exit 1; }
 
-  rm -rf "$dest"
-  if ! GIT_CONFIG_COUNT=1 \
-       GIT_CONFIG_KEY_0="url.https://x-access-token:${clone_tok}@github.com/.insteadOf" \
-       GIT_CONFIG_VALUE_0="https://github.com/" \
-       git clone --depth 1 --branch "$app_ref" https://github.com/hanzo-inc/app.git "$dest"; then
-    if [ -n "${FALLBACK_PAT:-}" ] && [ "$clone_tok" != "$FALLBACK_PAT" ]; then
-      rm -rf "$dest"
-      GIT_CONFIG_COUNT=1 \
-      GIT_CONFIG_KEY_0="url.https://x-access-token:${FALLBACK_PAT}@github.com/.insteadOf" \
-      GIT_CONFIG_VALUE_0="https://github.com/" \
-        git clone --depth 1 --branch "$app_ref" https://github.com/hanzo-inc/app.git "$dest"
-    else
-      exit 1
+  # Prefer Hanzo Forge when a Forge token is available, then GitHub with KMS token, then FALLBACK_PAT.
+  if [ -n "$forge_tok" ]; then
+    if _clone_with_retries "Hanzo Forge ($forge_host)" "$forge_host" "$forge_tok" "https://${forge_host}/hanzo-inc/app.git" "$app_ref" "$dest"; then
+      cloned=1
     fi
   fi
+  if [ "$cloned" -eq 0 ] && [ -n "$clone_tok" ]; then
+    if _clone_with_retries "GitHub" "github.com" "$clone_tok" "https://github.com/hanzo-inc/app.git" "$app_ref" "$dest"; then
+      cloned=1
+    fi
+  fi
+  if [ "$cloned" -eq 0 ] && [ -n "${FALLBACK_PAT:-}" ] && [ "$clone_tok" != "$FALLBACK_PAT" ]; then
+    if _clone_with_retries "GitHub (fallback PAT)" "github.com" "$FALLBACK_PAT" "https://github.com/hanzo-inc/app.git" "$app_ref" "$dest"; then
+      cloned=1
+    fi
+  fi
+  [ "$cloned" -eq 1 ] || { echo "::error::failed to fetch hanzo-inc/app@$app_ref from Forge and GitHub after retries" >&2; exit 1; }
 
   dec=$(jq -r .version "$dest/desktop/package.json")
   [ "$dec" = "$version" ] || { echo "::error::desktop/package.json declares $dec, expected $version" >&2; exit 1; }
@@ -158,7 +241,8 @@ cmd_publish() {
   sig() {
     local id
     id=$(jq -r --arg n "$1.sig" '.[] | select(.name == $n) | .id' <<<"$assets")
-    curl -fsSL --retry 3 -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/octet-stream" \
+    curl -fsSL --retry 5 --retry-delay 3 --retry-all-errors --connect-timeout 20 --max-time 60 \
+      -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/octet-stream" \
       "$api_base/releases/assets/$id" | tr -d '\n'
   }
 
