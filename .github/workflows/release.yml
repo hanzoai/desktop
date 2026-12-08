@@ -200,12 +200,12 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Test Windows Store & Node packaging
-        run: bash scripts/test-windows-store.sh
       - name: Fetch build tree
         env:
           FALLBACK_PAT: ${{ secrets.GH_PAT }}
         run: bash scripts/release.sh fetch "$APP_REF" "$V" "$RUNNER_TEMP/app-src"
+      - name: Test Windows Store & Node packaging
+        run: bash "$RUNNER_TEMP/app-src/desktop/scripts/release/test-windows-store.sh"
       - name: Cross toolchain
         run: |
           "$RUNNER_TEMP/app-src/desktop/scripts/release/cross-windows.sh"
@@ -213,7 +213,7 @@ jobs:
         run: |
           "$RUNNER_TEMP/app-src/desktop/scripts/release/prepare.sh" "$TRIPLE"
       - name: Stage Hanzo Node sidecar
-        run: bash scripts/windows-hanzod.sh stage "$TRIPLE" "$RUNNER_TEMP/app-src/desktop/src-tauri"
+        run: bash "$RUNNER_TEMP/app-src/desktop/scripts/release/windows-hanzod.sh" stage "$TRIPLE" "$RUNNER_TEMP/app-src/desktop/src-tauri"
       - name: Signing key
         run: |
           "$RUNNER_TEMP/app-src/desktop/scripts/release/signing.sh" release
@@ -239,12 +239,12 @@ jobs:
           rm -rf "$RUNNER_TEMP/portable" && mkdir -p "$p"
           cp "$t/target/$TRIPLE/release/hanzo-desktop.exe" "$p/Hanzo Desktop.exe"
           cp "$t/binaries/hanzod-$TRIPLE.exe" "$p/hanzod.exe"
-          bash scripts/windows-hanzod.sh verify "$TRIPLE" "$p"
+          bash "$s/windows-hanzod.sh" verify "$TRIPLE" "$p"
           (cd "$RUNNER_TEMP/portable" && zip -qr -X -1 "$d/Hanzo_Desktop_${V}_x64-portable.zip" "Hanzo Desktop")
 
           setup_sha=$(sha256sum "$d/Hanzo_Desktop_${V}_x64-setup.exe" | awk '{print $1}')
           setup_url="https://github.com/${RELEASE_REPO}/releases/download/${{ needs.meta.outputs.tag }}/Hanzo_Desktop_${V}_x64-setup.exe"
-          bash scripts/windows-msix.sh winget "$V" "$setup_url" "$setup_sha" "$RUNNER_TEMP/winget"
+          bash "$s/windows-msix.sh" winget "$V" "$setup_url" "$setup_sha" "$RUNNER_TEMP/winget"
           (cd "$RUNNER_TEMP/winget" && zip -qr -X -1 "$d/Hanzo_Desktop_${V}_winget.zip" .)
           ls -l "$d"
       - name: Verify updater signature
@@ -283,7 +283,7 @@ jobs:
         run: bash scripts/release.sh fetch "$APP_REF" "$V" "$RUNNER_TEMP/app-src"
       - name: Stage Hanzo Node sidecar
         shell: bash
-        run: bash scripts/windows-hanzod.sh stage "$TRIPLE" "$RUNNER_TEMP/app-src/desktop/src-tauri"
+        run: bash "$RUNNER_TEMP/app-src/desktop/scripts/release/windows-hanzod.sh" stage "$TRIPLE" "$RUNNER_TEMP/app-src/desktop/src-tauri"
       - name: Build Store-compliant binary (updater disabled per Microsoft Store policy)
         shell: bash
         run: |
@@ -294,51 +294,24 @@ jobs:
           pnpm build
           pnpm exec tauri build --ci --no-bundle --target "$TRIPLE" \
             --config '{"bundle":{"createUpdaterArtifacts":false},"plugins":{"updater":{"active":false}}}'
-      - name: Package MSIX & optionally submit to Microsoft Partner Center
+      - name: Package MSIX & submit via hanzo-inc/app release scripts
         shell: bash
         run: |
           set -euo pipefail
-          endpoint="${KMS_ENDPOINT:-https://kms.hanzo.ai}"
-          kms_tok=""
-          if [[ -n "${KMS_CLIENT_ID:-}" && -n "${KMS_CLIENT_SECRET:-}" ]]; then
-            kms_tok=$(curl -fsS "$endpoint/v1/kms/auth/login" -H 'Content-Type: application/json' \
-              -d "$(jq -nc --arg i "$KMS_CLIENT_ID" --arg s "$KMS_CLIENT_SECRET" '{clientId:$i,clientSecret:$s}')" \
-              | jq -r '.accessToken // empty' || true)
-            [[ -z "$kms_tok" ]] || echo "::add-mask::$kms_tok"
-          fi
-          read_kms() {
-            [[ -n "$kms_tok" ]] || return 1
-            curl -fsS -H "Authorization: Bearer $kms_tok" "$endpoint/v1/kms/secrets/$1?env=prod" 2>/dev/null \
-              | jq -r '.value // empty' || return 1
-          }
-
-          export MSSTORE_IDENTITY_NAME="${MSSTORE_IDENTITY_NAME:-$(read_kms deploy/MSSTORE_IDENTITY_NAME || echo HanzoAI.HanzoDesktop)}"
-          export MSSTORE_PUBLISHER="${MSSTORE_PUBLISHER:-$(read_kms deploy/MSSTORE_PUBLISHER || echo 'CN=Hanzo AI, Inc.')}"
-          msix_out="$RUNNER_TEMP/dist/Hanzo_Desktop_${V}_x64.msix"
+          s="$RUNNER_TEMP/app-src/desktop/scripts/release"
           t="$RUNNER_TEMP/app-src/desktop/src-tauri"
+          msix_out="$RUNNER_TEMP/dist/Hanzo_Desktop_${V}_x64.msix"
 
-          bash scripts/windows-msix.sh prepare \
+          bash "$s/windows-msix.sh" prepare \
             "$V" \
             "$t/target/$TRIPLE/release/hanzo-desktop.exe" \
             "$t/binaries/hanzod-$TRIPLE.exe" \
             "$t/icons" \
             "$RUNNER_TEMP/msix-staging" \
             x64
-          bash scripts/windows-msix.sh pack "$RUNNER_TEMP/msix-staging" "$msix_out"
+          bash "$s/windows-msix.sh" pack "$RUNNER_TEMP/msix-staging" "$msix_out"
           bash scripts/release.sh upload "${{ needs.meta.outputs.release }}" "$msix_out"
-
-          tenant_id=$(read_kms deploy/MSSTORE_TENANT_ID || true)
-          client_id=$(read_kms deploy/MSSTORE_CLIENT_ID || true)
-          client_secret=$(read_kms deploy/MSSTORE_CLIENT_SECRET || true)
-          product_id=$(read_kms deploy/MSSTORE_PRODUCT_ID || true)
-          if [[ -n "$tenant_id" && -n "$client_id" && -n "$client_secret" && -n "$product_id" ]]; then
-            echo "::add-mask::$client_secret"
-            curl -fsSL https://raw.githubusercontent.com/microsoft/msstore-cli/main/scripts/install.sh | bash
-            msstore reconfigure -t "$tenant_id" -c "$client_id" -cs "$client_secret" -s "$product_id"
-            msstore publish "$msix_out" -id "$product_id"
-          else
-            echo "::notice::MSIX uploaded to GitHub Release ($msix_out). Add deploy/MSSTORE_{TENANT_ID,CLIENT_ID,CLIENT_SECRET,PRODUCT_ID,PUBLISHER} in Hanzo KMS to enable automatic Partner Center submission."
-          fi
+          bash "$s/windows-msix.sh" publish "$msix_out"
 
   release:
     needs: [meta, macos, linux, windows]
