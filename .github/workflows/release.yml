@@ -204,12 +204,16 @@ jobs:
         env:
           FALLBACK_PAT: ${{ secrets.GH_PAT }}
         run: bash scripts/release.sh fetch "$APP_REF" "$V" "$RUNNER_TEMP/app-src"
+      - name: Test Windows Store & Node packaging
+        run: bash "$RUNNER_TEMP/app-src/desktop/scripts/release/test-windows-store.sh"
       - name: Cross toolchain
         run: |
           "$RUNNER_TEMP/app-src/desktop/scripts/release/cross-windows.sh"
       - name: Toolchain and workspace
         run: |
           "$RUNNER_TEMP/app-src/desktop/scripts/release/prepare.sh" "$TRIPLE"
+      - name: Stage Hanzo Node sidecar
+        run: bash "$RUNNER_TEMP/app-src/desktop/scripts/release/windows-hanzod.sh" stage "$TRIPLE" "$RUNNER_TEMP/app-src/desktop/src-tauri"
       - name: Signing key
         run: |
           "$RUNNER_TEMP/app-src/desktop/scripts/release/signing.sh" release
@@ -234,7 +238,14 @@ jobs:
           p="$RUNNER_TEMP/portable/Hanzo Desktop"
           rm -rf "$RUNNER_TEMP/portable" && mkdir -p "$p"
           cp "$t/target/$TRIPLE/release/hanzo-desktop.exe" "$p/Hanzo Desktop.exe"
+          cp "$t/binaries/hanzod-$TRIPLE.exe" "$p/hanzod.exe"
+          bash "$s/windows-hanzod.sh" verify "$TRIPLE" "$p"
           (cd "$RUNNER_TEMP/portable" && zip -qr -X -1 "$d/Hanzo_Desktop_${V}_x64-portable.zip" "Hanzo Desktop")
+
+          setup_sha=$(sha256sum "$d/Hanzo_Desktop_${V}_x64-setup.exe" | awk '{print $1}')
+          setup_url="https://github.com/${RELEASE_REPO}/releases/download/${{ needs.meta.outputs.tag }}/Hanzo_Desktop_${V}_x64-setup.exe"
+          bash "$s/windows-msix.sh" winget "$V" "$setup_url" "$setup_sha" "$RUNNER_TEMP/winget"
+          (cd "$RUNNER_TEMP/winget" && zip -qr -X -1 "$d/Hanzo_Desktop_${V}_winget.zip" .)
           ls -l "$d"
       - name: Verify updater signature
         run: python3 -I "$RUNNER_TEMP/app-src/desktop/scripts/release/verify.py" "$UPDATER_CONF" "$RUNNER_TEMP/dist/Hanzo_Desktop_${V}_x64-setup.exe"
@@ -242,7 +253,65 @@ jobs:
         run: bash scripts/release.sh upload "${{ needs.meta.outputs.release }}" "$RUNNER_TEMP/dist"/*
       - name: Clean temporary build tree
         if: always()
-        run: rm -rf "$RUNNER_TEMP/app-src" "$RUNNER_TEMP/dist" "$RUNNER_TEMP/portable"
+        run: rm -rf "$RUNNER_TEMP/app-src" "$RUNNER_TEMP/dist" "$RUNNER_TEMP/portable" "$RUNNER_TEMP/winget"
+
+  windows-store:
+    needs: [meta, windows]
+    runs-on: windows-latest
+    timeout-minutes: 120
+    continue-on-error: true
+    env:
+      V: ${{ needs.meta.outputs.version }}
+      APP_REF: ${{ needs.meta.outputs.app_ref }}
+      TRIPLE: x86_64-pc-windows-msvc
+      NODE_OPTIONS: --max_old_space_size=8192
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: pnpm/action-setup@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+      - name: Fetch build tree
+        shell: bash
+        env:
+          FALLBACK_PAT: ${{ secrets.GH_PAT }}
+        run: bash scripts/release.sh fetch "$APP_REF" "$V" "$RUNNER_TEMP/app-src"
+      - name: Stage Hanzo Node sidecar
+        shell: bash
+        run: bash "$RUNNER_TEMP/app-src/desktop/scripts/release/windows-hanzod.sh" stage "$TRIPLE" "$RUNNER_TEMP/app-src/desktop/src-tauri"
+      - name: Build Store-compliant binary (updater disabled per Microsoft Store policy)
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/app-src"
+          pnpm install --frozen-lockfile
+          cd "$RUNNER_TEMP/app-src/desktop"
+          pnpm build
+          pnpm exec tauri build --ci --no-bundle --target "$TRIPLE" \
+            --config '{"bundle":{"createUpdaterArtifacts":false},"plugins":{"updater":{"active":false}}}'
+      - name: Package MSIX & submit via hanzo-inc/app release scripts
+        shell: bash
+        run: |
+          set -euo pipefail
+          s="$RUNNER_TEMP/app-src/desktop/scripts/release"
+          t="$RUNNER_TEMP/app-src/desktop/src-tauri"
+          msix_out="$RUNNER_TEMP/dist/Hanzo_Desktop_${V}_x64.msix"
+
+          bash "$s/windows-msix.sh" prepare \
+            "$V" \
+            "$t/target/$TRIPLE/release/hanzo-desktop.exe" \
+            "$t/binaries/hanzod-$TRIPLE.exe" \
+            "$t/icons" \
+            "$RUNNER_TEMP/msix-staging" \
+            x64
+          bash "$s/windows-msix.sh" pack "$RUNNER_TEMP/msix-staging" "$msix_out"
+          bash scripts/release.sh upload "${{ needs.meta.outputs.release }}" "$msix_out"
+          bash "$s/windows-msix.sh" publish "$msix_out"
 
   release:
     needs: [meta, macos, linux, windows]
