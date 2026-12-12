@@ -59,7 +59,7 @@ describe('minimal-chat-desktop example App', () => {
     });
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = String(input);
-      if (url.endsWith('/v1/models')) {
+      if (url.endsWith('/v1/ai/models')) {
         return new Response(JSON.stringify({ data: [{ id: 'local-1234' }] }), {
           status: 200,
           headers: { 'Content-Type': 'application/json' },

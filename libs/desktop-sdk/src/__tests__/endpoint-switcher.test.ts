@@ -151,7 +151,7 @@ describe('single endpoint resolver and local Cloud/Engine switcher', () => {
     });
 
     const endpoint = resolveInferenceEndpoint({ storage, env: {} });
-    const health = await probeEngineHealth(endpoint);
+    const health = await probeEngineHealth(endpoint, 1_500, 'openai');
     expect(health).toEqual({
       online: true,
       baseUrl: 'http://127.0.0.1:1234',
@@ -160,6 +160,7 @@ describe('single endpoint resolver and local Cloud/Engine switcher', () => {
 
     const reply = await sendChatCompletion({
       baseUrl: endpoint,
+      protocolAdapter: 'openai',
       model: 'zen-local',
       messages: [{ role: 'user', content: 'ping' }],
     });
