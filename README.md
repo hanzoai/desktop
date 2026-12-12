@@ -20,7 +20,19 @@
 
 ## Overview
 
-`hanzoai/desktop` provides the open-source building blocks for creating cross-platform macOS, Windows, and Linux AI desktop applications with **Tauri v2**, **React**, and **Rust**:
+`hanzoai/desktop` is the open-source top-level desktop framework, SDK, and **Open Source Edition** starter for creating cross-platform macOS, Windows, and Linux AI desktop applications with **Tauri v2**, **React**, and **Rust**.
+
+### Open Source Edition — Local Private AI (Zen 7 Free for Life)
+
+Run completely locally and privately on your own hardware with **Zen 7** via `hanzod` (`http://127.0.0.1:3690/v1/engine`) or `hanzo-engine` (`http://127.0.0.1:36900`) — **free for life, forever**, with zero cloud account or API key required:
+
+```bash
+curl -fsSL https://hanzo.sh | sh
+hanzo start
+pnpm install && pnpm --filter @hanzo/desktop-example-minimal tauri:dev
+```
+
+*(Canonical repo: `https://forge.hanzo.ai/hanzoai/desktop`. Legacy `hanzoai/desktop-v1` is retired.)*
 
 ### TypeScript / React Packages (`libs/*`)
 

@@ -13,13 +13,13 @@ describe('minimal-chat-desktop example App', () => {
   it('renders starter titlebar, checks engine health, and completes a chat turn', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = String(input);
-      if (url.endsWith('/v1/models')) {
+      if (url.endsWith('/v1/ai/models')) {
         return new Response(JSON.stringify({ data: [{ id: 'qwen3-4b' }] }), {
           status: 200,
           headers: { 'Content-Type': 'application/json' },
         });
       }
-      if (url.endsWith('/v1/chat/completions')) {
+      if (url.endsWith('/v1/ai/chat/completions')) {
         return new Response(
           JSON.stringify({
             choices: [{ message: { content: 'Local model response ready.' } }],
