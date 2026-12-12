@@ -1,7 +1,10 @@
 import { render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  DEFAULT_CLOUD_API_URL,
+  DEFAULT_HANZOD_URL,
   EngineStatusBadge,
+  fetchCapabilities,
   fitsSystemRam,
   formatBytes,
   getTitlebarInset,
@@ -9,6 +12,7 @@ import {
   isTauriAvailable,
   memoryNeededGb,
   probeEngineHealth,
+  resolveRuntimeEndpoint,
   safeInvoke,
   sendChatCompletion,
   WindowTitlebar,
@@ -42,13 +46,13 @@ describe('@hanzo/desktop-sdk runtime and local-engine helpers', () => {
   it('probes an OpenAI-compatible engine and sends chat completions', async () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = String(input);
-      if (url.endsWith('/v1/models')) {
+      if (url.endsWith('/v1/ai/models')) {
         return new Response(JSON.stringify({ data: [{ id: 'zen-mini' }] }), {
           status: 200,
           headers: { 'Content-Type': 'application/json' },
         });
       }
-      if (url.endsWith('/v1/chat/completions')) {
+      if (url.endsWith('/v1/ai/chat/completions')) {
         return new Response(
           JSON.stringify({
             choices: [{ message: { content: 'Hello from local engine!' } }],
@@ -73,6 +77,66 @@ describe('@hanzo/desktop-sdk runtime and local-engine helpers', () => {
     });
     expect(reply).toBe('Hello from local engine!');
     expect(fetchSpy).toHaveBeenCalledTimes(2);
+  });
+
+  it('resolves a single endpoint by explicit placement policy and supports /v1/capabilities + SSE streaming', async () => {
+    expect(resolveRuntimeEndpoint({ placement: 'private' })).toEqual({
+      placement: 'private',
+      baseUrl: DEFAULT_HANZOD_URL,
+    });
+    expect(resolveRuntimeEndpoint({ placement: 'sovereign' })).toEqual({
+      placement: 'sovereign',
+      baseUrl: DEFAULT_HANZOD_URL,
+    });
+    expect(resolveRuntimeEndpoint({ placement: 'cloud' })).toEqual({
+      placement: 'cloud',
+      baseUrl: DEFAULT_CLOUD_API_URL,
+    });
+
+    const encoder = new TextEncoder();
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.endsWith('/v1/platform/capabilities')) {
+        return new Response(
+          JSON.stringify({
+            api_version: '1',
+            placement: 'private',
+            capabilities: { chat: { available: true, streaming: true } },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url.endsWith('/v1/ai/chat/completions')) {
+        const stream = new ReadableStream({
+          start(controller) {
+            controller.enqueue(encoder.encode('data: {"choices":[{"delta":{"content":"Streamed "}}]}\n\n'));
+            controller.enqueue(encoder.encode('data: {"choices":[{"delta":{"content":"Zen 7"}}]}\n\n'));
+            controller.enqueue(encoder.encode('data: [DONE]\n\n'));
+            controller.close();
+          },
+        });
+        return new Response(stream, {
+          status: 200,
+          headers: { 'Content-Type': 'text/event-stream' },
+        });
+      }
+      return new Response('not found', { status: 404 });
+    });
+
+    const caps = await fetchCapabilities({ baseUrl: 'http://127.0.0.1:3690', placement: 'private' });
+    expect(caps.api_version).toBe('1');
+    expect(caps.capabilities.chat).toEqual({ available: true, streaming: true });
+
+    const chunks: string[] = [];
+    const streamed = await sendChatCompletion({
+      baseUrl: 'http://127.0.0.1:3690',
+      placement: 'private',
+      messages: [{ role: 'user', content: 'stream' }],
+      stream: true,
+      onDelta: (d) => chunks.push(d),
+    });
+    expect(chunks).toEqual(['Streamed ', 'Zen 7']);
+    expect(streamed).toBe('Streamed Zen 7');
   });
 });
 
