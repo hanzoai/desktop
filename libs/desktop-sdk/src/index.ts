@@ -61,3 +61,20 @@ export {
   EngineStatusBadge,
   type EngineStatusBadgeProps,
 } from './components/EngineStatusBadge';
+
+export {
+  Zen7VariantSwitcher,
+  type Zen7VariantSwitcherProps,
+} from './components/Zen7VariantSwitcher';
+
+export {
+  ZEN7_SHARED_PLE_FILE,
+  ZEN7_VARIANTS,
+  buildUnifiedZen7ServeToml,
+  classifyZen7Variant,
+  resolveZen7SubAgentModel,
+  type UnifiedZen7ServeModelEntry,
+  type Zen7SubAgentRoute,
+  type Zen7VariantRole,
+  type Zen7VariantSpec,
+} from './zen7';

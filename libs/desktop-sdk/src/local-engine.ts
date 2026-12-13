@@ -1,3 +1,5 @@
+import { resolveZen7SubAgentModel } from './zen7';
+
 /**
  * Canonical client for connecting desktop apps to the unified `/v1/*` Hanzo
  * runtime (`hanzod`, local `cloud`, or explicitly authorized Hanzo Cloud)
@@ -199,6 +201,9 @@ export async function sendChatCompletion({
   protocolAdapter = 'canonical',
   apiKey,
   model = DEFAULT_LOCAL_MODEL,
+  agentRole = 'primary',
+  routeSubAgentsToMini = true,
+  availableModels,
   messages,
   stream,
   onDelta,
@@ -209,6 +214,9 @@ export async function sendChatCompletion({
   protocolAdapter?: 'canonical' | 'openai';
   apiKey?: string;
   model?: string;
+  agentRole?: 'primary' | 'subagent';
+  routeSubAgentsToMini?: boolean;
+  availableModels?: readonly string[];
   messages: ChatMessage[];
   stream?: boolean;
   onDelta?: (delta: string) => void;
@@ -217,18 +225,30 @@ export async function sendChatCompletion({
   const clean = (baseUrl || resolveRuntimeEndpoint({ placement }).baseUrl).replace(/\/+$/, '');
   const chatPath = protocolAdapter === 'openai' ? '/v1/chat/completions' : '/v1/ai/chat/completions';
   const wantStream = stream ?? Boolean(onDelta);
+  const resolvedSubAgent =
+    agentRole === 'subagent'
+      ? resolveZen7SubAgentModel({
+          parentModel: model,
+          availableModels,
+          routeSubAgentsToMini,
+        })
+      : null;
+  const effectiveModel = resolvedSubAgent?.model || model;
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     Accept: wantStream ? 'text/event-stream, application/json' : 'application/json',
     'X-Hanzo-Placement': placement,
   };
+  if (agentRole === 'subagent') {
+    headers['X-Hanzo-Agent-Role'] = 'subagent';
+  }
   if (apiKey) {
     headers.Authorization = `Bearer ${apiKey}`;
   }
   const res = await fetch(`${clean}${chatPath}`, {
     method: 'POST',
     headers,
-    body: JSON.stringify({ model, messages, stream: wantStream }),
+    body: JSON.stringify({ model: effectiveModel, messages, stream: wantStream }),
     signal,
   });
   if (!res.ok) {
