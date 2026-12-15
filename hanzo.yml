@@ -24,3 +24,4 @@ test:
       set -e
       python3 scripts/test_check_secret_logging.py
       python3 scripts/check-secret-logging.py crates examples/minimal-chat-desktop/src-tauri
+      bash scripts/test-macos-release-signing.sh
