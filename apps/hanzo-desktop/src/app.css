@@ -61,3 +61,76 @@ html:root:not(.t_light):not(.light) {
 :root[data-mac] [role='region'] [data-slot='home'] {
   margin-inline-start: 66px !important;
 }
+
+.hz-settings-checkbox-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 9px;
+  border: 1px solid var(--hz-set-border);
+  background-color: var(--hz-set-input);
+  cursor: pointer;
+}
+
+.hz-settings-checkbox-row input[type="checkbox"] {
+  margin-top: 2px;
+  width: 15px;
+  height: 15px;
+  accent-color: var(--hz-set-primary-bg);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.hz-settings-cap-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.hz-settings-range {
+  width: 140px;
+  accent-color: var(--hz-set-primary-bg);
+  cursor: pointer;
+}
+
+.hz-settings-cap-number {
+  width: 64px;
+  height: 30px;
+  padding: 0 8px;
+  text-align: right;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.hz-settings-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  border-radius: 9px;
+  border: 1px solid var(--hz-set-border);
+  background-color: var(--hz-set-input);
+}
+
+.hz-settings-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.hz-settings-table th,
+.hz-settings-table td {
+  padding: 7px 10px;
+  text-align: left;
+  border-bottom: 1px solid var(--hz-set-border);
+}
+
+.hz-settings-table th {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--hz-set-muted);
+}
+
+.hz-settings-table tbody tr:last-child td {
+  border-bottom: none;
+}
