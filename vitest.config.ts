@@ -5,7 +5,10 @@ import { defineConfig } from 'vitest/config';
 export default defineConfig({
   plugins: [react()],
   resolve: {
+    dedupe: ['react', 'react-dom'],
     alias: {
+      react: resolve(import.meta.dirname, './node_modules/react'),
+      'react-dom': resolve(import.meta.dirname, './node_modules/react-dom'),
       '@hanzo/desktop-brand-config': resolve(
         import.meta.dirname,
         './libs/brand-config/src/index.ts',

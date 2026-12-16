@@ -10,6 +10,7 @@ import {
   safeInvoke,
   saveEndpoints,
   sendChatCompletion,
+  UnifiedNodePanel,
   WindowTitlebar,
   type ChatMessage,
   type EngineHealth,
@@ -32,6 +33,7 @@ export function App() {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [projects, setProjects] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [view, setView] = useState<'chat' | 'node'>('chat');
 
   const refreshEngine = async (targetUrl = engineUrl) => {
     try {
@@ -80,15 +82,31 @@ export function App() {
     <div className="starter-shell">
       <WindowTitlebar
         actions={
-          <span style={{ fontSize: 12, opacity: 0.7 }}>
-            {isTauriAvailable() ? 'Tauri Host' : 'Web Preview'}
-          </span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <button
+              className="starter-btn"
+              data-testid="toggle-node-panel"
+              onClick={() => setView((v) => (v === 'chat' ? 'node' : 'chat'))}
+              style={{ padding: '3px 9px', fontSize: 11 }}
+              type="button"
+            >
+              {view === 'node' ? 'Chat' : 'Node Panel'}
+            </button>
+            <span style={{ fontSize: 12, opacity: 0.7 }}>
+              {isTauriAvailable() ? 'Tauri Host' : 'Web Preview'}
+            </span>
+          </div>
         }
         icon={<BrandMark brand={brand.brand} size={18} />}
         status={<EngineStatusBadge modelCount={health.models.length} online={health.online} />}
         title={`${brand.name} Desktop Starter`}
       />
 
+      {view === 'node' ? (
+        <main className="starter-main" style={{ overflow: 'auto' }}>
+          <UnifiedNodePanel onBack={() => setView('chat')} />
+        </main>
+      ) : (
       <main className="starter-main">
         <div className="starter-toolbar">
           <input
@@ -155,6 +173,7 @@ export function App() {
           </button>
         </form>
       </main>
+      )}
     </div>
   );
 }

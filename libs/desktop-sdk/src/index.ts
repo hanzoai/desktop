@@ -78,3 +78,20 @@ export {
   type Zen7VariantRole,
   type Zen7VariantSpec,
 } from './zen7';
+
+export * from './unified-node';
+
+export {
+  ChainMatrix,
+  PluginBrowser,
+  StakeDelegateDialog,
+  UnifiedNodePanel,
+  ValidatorPoaiPanel,
+  type ChainMatrixProps,
+  type PluginBrowserProps,
+  type StakeDelegateDialogProps,
+  type StakeSubmitPayload,
+  type UnifiedNodePanelProps,
+  type UnifiedNodeTab,
+  type ValidatorPoaiPanelProps,
+} from './components/unified-node';
