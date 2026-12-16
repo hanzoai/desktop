@@ -67,7 +67,6 @@ jobs:
       V: ${{ needs.meta.outputs.version }}
       APP_REF: ${{ needs.meta.outputs.app_ref }}
       NODE_OPTIONS: --max_old_space_size=8192
-      APPLE_SIGNING_IDENTITY: '-'
     steps:
       - uses: actions/setup-node@v4
         with:
@@ -75,9 +74,11 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Test macOS Node packaging
+      - name: Test macOS signing & Node packaging
         if: matrix.arch == 'universal'
-        run: bash scripts/test-macos-hanzod.sh
+        run: |
+          bash scripts/test-macos-release-signing.sh
+          bash scripts/test-macos-hanzod.sh
       - name: Fetch build tree
         env:
           FALLBACK_PAT: ${{ secrets.GH_PAT }}
@@ -87,23 +88,31 @@ jobs:
           "$RUNNER_TEMP/app-src/desktop/scripts/release/prepare.sh" ${{ matrix.rust_targets }}
       - name: Stage Hanzo Node sidecar
         run: bash scripts/macos-hanzod.sh stage "${{ matrix.tauri_target }}" "$RUNNER_TEMP/app-src/desktop/src-tauri"
-      - name: Signing key
+      - name: Signing key (Tauri updater)
         run: |
           "$RUNNER_TEMP/app-src/desktop/scripts/release/signing.sh" release
-      - name: Build
-        run: |
-          set -euo pipefail
-          cd "$RUNNER_TEMP/app-src/desktop"
-          pnpm exec tauri build --ci --target "${{ matrix.tauri_target }}" --bundles app,dmg
+      - name: Apple Developer ID & notarization credentials
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_PRIVATE_KEY: ${{ secrets.APPLE_API_PRIVATE_KEY }}
+        run: bash scripts/macos-apple-signing.sh load-creds "$RUNNER_TEMP/app-src/desktop/scripts/release/kms.sh"
+      - name: Build, sign, notarize, and verify macOS bundles
+        run: bash scripts/macos-apple-signing.sh verify-and-notarize "${{ matrix.tauri_target }}" "$RUNNER_TEMP/app-src"
       - name: Name the bundles
         run: |
           set -euo pipefail
           s="$RUNNER_TEMP/app-src/desktop/scripts/release"
           b="$RUNNER_TEMP/app-src/desktop/src-tauri/target/${{ matrix.tauri_target }}/release/bundle"
           d="$RUNNER_TEMP/dist"
+          dmg="$d/Hanzo_Desktop_${V}_${{ matrix.arch }}.dmg"
           rm -rf "$d" && mkdir -p "$d"
-          "$s/stage.sh" "$b/dmg/*.dmg" "$d/Hanzo_Desktop_${V}_${{ matrix.arch }}.dmg"
-          rm -f "$d/Hanzo_Desktop_${V}_${{ matrix.arch }}.dmg.sig"
+          "$s/stage.sh" "$b/dmg/*.dmg" "$dmg"
+          rm -f "$dmg.sig"
+          xcrun stapler validate "$dmg"
+          spctl --assess --type open --context context:primary-signature --verbose=2 "$dmg"
           if [ "${{ matrix.arch }}" = "universal" ]; then
             "$s/stage.sh" "$b/macos/*.app.tar.gz" "$d/Hanzo_Desktop_${V}_universal.app.tar.gz"
             test -f "$d/Hanzo_Desktop_${V}_universal.app.tar.gz.sig"
