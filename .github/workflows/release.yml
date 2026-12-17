@@ -182,6 +182,12 @@ jobs:
       - name: Signing key
         run: |
           "$RUNNER_TEMP/app-src/desktop/scripts/release/signing.sh" release
+      - name: Ensure Linux .desktop Exec passes %U for deep links
+        run: |
+          tpl="$RUNNER_TEMP/app-src/desktop/src-tauri/linux/hanzo.desktop.hbs"
+          if [ -f "$tpl" ]; then
+            bash scripts/linux-verify.sh --ensure-desktop-exec "$tpl"
+          fi
       - name: Build and bundle
         run: |
           set -euo pipefail
@@ -313,6 +319,31 @@ jobs:
       - name: Stage Hanzo Node sidecar
         shell: bash
         run: bash "$RUNNER_TEMP/app-src/desktop/scripts/release/windows-hanzod.sh" stage "$TRIPLE" "$RUNNER_TEMP/app-src/desktop/src-tauri"
+      - name: Install spa CLI and prefetch Cargo dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          spa_bin="$(cygpath -u "$RUNNER_TEMP")/bin"
+          mkdir -p "$spa_bin"
+          if ! command -v spa >/dev/null 2>&1; then
+            spa_tmp=$(mktemp -d)
+            git clone --depth 1 https://github.com/hanzoai/spa.git "$spa_tmp/src"
+            spa_exe_win=$(cygpath -w "$spa_bin/spa.exe")
+            (cd "$spa_tmp/src" && GOTOOLCHAIN=auto go build -o "$spa_exe_win" .)
+            rm -rf "$spa_tmp"
+          fi
+          test -x "$spa_bin/spa.exe" || command -v spa >/dev/null 2>&1
+          cygpath -w "$spa_bin" >> "$GITHUB_PATH"
+          export PATH="$spa_bin:$PATH"
+          command -v spa
+
+          . "$RUNNER_TEMP/app-src/desktop/scripts/release/kms.sh"
+          token=$(kms_read deploy GITHUB_TOKEN)
+          echo "::add-mask::$token"
+          (cd "$RUNNER_TEMP/app-src/desktop/src-tauri" \
+            && CARGO_NET_GIT_FETCH_WITH_CLI=true GIT_CONFIG_COUNT=1 GIT_CONFIG_VALUE_0=https://github.com/ \
+               GIT_CONFIG_KEY_0="url.https://x-access-token:$token@github.com/.insteadOf" \
+               cargo fetch)
       - name: Build Store-compliant binary (updater disabled per Microsoft Store policy)
         shell: bash
         run: |
@@ -338,7 +369,9 @@ jobs:
             "$t/icons" \
             "$RUNNER_TEMP/msix-staging" \
             x64
-          bash "$s/windows-msix.sh" pack "$RUNNER_TEMP/msix-staging" "$msix_out"
+          MSYS_NO_PATHCONV=1 bash "$s/windows-msix.sh" pack \
+            "$(cygpath -m "$RUNNER_TEMP/msix-staging")" \
+            "$(cygpath -m "$msix_out")"
           bash scripts/release.sh upload "${{ needs.meta.outputs.release }}" "$msix_out"
           bash "$s/windows-msix.sh" publish "$msix_out"
 
