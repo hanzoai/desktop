@@ -8,6 +8,7 @@ set -euo pipefail
 # Usage:
 #   linux-verify.sh <deb-file> <appimage-file>
 #   linux-verify.sh --check-glibc <max-ver> <elf-file>
+#   linux-verify.sh --ensure-desktop-exec <desktop-template>
 
 MAX_GLIBC="${MAX_GLIBC:-2.35}"
 
@@ -38,9 +39,38 @@ print(f"linux-verify: {sys.argv[3]} max GLIBC_{sys.argv[1]} <= GLIBC_{sys.argv[2
 PY
 }
 
+ensure_desktop_exec() {
+  local tpl=$1
+  [[ -f "$tpl" ]] || fail "missing desktop template: $tpl"
+  python3 - "$tpl" <<'PY'
+import re, sys
+from pathlib import Path
+
+p = Path(sys.argv[1])
+text = p.read_text(encoding="utf-8")
+fixed = re.sub(
+    r'^Exec=\{\{exec\}\}(?:\{\{exec_arg\}\})?[ \t]*$',
+    'Exec={{exec}}{{#if exec_arg}}{{exec_arg}}{{else}} %U{{/if}}',
+    text,
+    flags=re.M,
+)
+if fixed != text:
+    p.write_text(fixed, encoding="utf-8")
+    print(f"linux-verify: patched {p} to emit %U when tauri-bundler omits exec_arg")
+else:
+    print(f"linux-verify: {p} already preserves Exec field code")
+PY
+}
+
 if [[ "${1:-}" == "--check-glibc" ]]; then
   [[ "$#" -eq 3 ]] || fail "usage: linux-verify.sh --check-glibc <max-ver> <elf-file>"
   check_glibc_ceiling "$2" "$3"
+  exit 0
+fi
+
+if [[ "${1:-}" == "--ensure-desktop-exec" ]]; then
+  [[ "$#" -eq 2 ]] || fail "usage: linux-verify.sh --ensure-desktop-exec <desktop-template>"
+  ensure_desktop_exec "$2"
   exit 0
 fi
 
