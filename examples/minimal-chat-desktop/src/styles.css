@@ -87,11 +87,11 @@ body {
 
 .starter-msg[data-role='user'] {
   align-self: flex-end;
-  background: #27272a;
+  background: #3f3f46;
 }
 
 .starter-msg[data-role='assistant'] {
   align-self: flex-start;
-  background: #18181b;
-  border: 1px solid #27272a;
+  background: #27272a;
+  border: 1px solid #3f3f46;
 }
