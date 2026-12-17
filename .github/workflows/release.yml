@@ -140,6 +140,9 @@ jobs:
     runs-on: ${{ matrix.runner }}
     container:
       image: ubuntu:22.04
+    defaults:
+      run:
+        shell: bash
     timeout-minutes: 170
     env:
       V: ${{ needs.meta.outputs.version }}
