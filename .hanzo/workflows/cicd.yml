@@ -1,13 +1,14 @@
 name: CI/CD
 on:
-  push: { branches: [main] }
+  push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
 jobs:
   cicd:
-    uses: hanzoai/ci/.github/workflows/build.yml@v2.1.23
+    uses: hanzoai/ci/.github/workflows/build.yml@v2
     permissions:
-      contents: read
-      packages: read
+      contents: write
+      packages: write
       id-token: write
     secrets: inherit

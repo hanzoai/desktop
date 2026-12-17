@@ -135,35 +135,47 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { arch: amd64, rpm: x86_64, runner: ubuntu-latest }
-          - { arch: arm64, rpm: aarch64, runner: ubuntu-24.04-arm }
+          - { arch: amd64, rpm: x86_64, target: x86_64-unknown-linux-gnu, runner: ubuntu-24.04 }
+          - { arch: arm64, rpm: aarch64, target: aarch64-unknown-linux-gnu, runner: ubuntu-24.04-arm }
     runs-on: ${{ matrix.runner }}
+    container:
+      image: ubuntu:22.04
     timeout-minutes: 170
     env:
       V: ${{ needs.meta.outputs.version }}
       APP_REF: ${{ needs.meta.outputs.app_ref }}
       APPIMAGE_EXTRACT_AND_RUN: '1'
+      NO_STRIP: '1'
+      DEBIAN_FRONTEND: noninteractive
       NODE_OPTIONS: --max_old_space_size=8192
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Fetch build tree
-        env:
-          FALLBACK_PAT: ${{ secrets.GH_PAT }}
-        run: bash scripts/release.sh fetch "$APP_REF" "$V" "$RUNNER_TEMP/app-src"
       - name: Install Linux build dependencies
         run: |
           set -euo pipefail
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends \
+          SUDO=""
+          [ "$(id -u)" -eq 0 ] || SUDO="sudo"
+          $SUDO apt-get update -qq
+          $SUDO apt-get install -y --no-install-recommends \
+            ca-certificates curl git jq build-essential pkg-config libssl-dev python3 binutils \
             libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev \
             libasound2-dev libsoup-3.0-dev libxdo-dev xdg-utils patchelf desktop-file-utils \
             squashfs-tools file zsync gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
             libglib2.0-bin libgtk-3-bin libgdk-pixbuf2.0-bin rpm
+      - name: Test Linux release & hanzod packaging guards
+        if: matrix.arch == 'amd64'
+        run: bash scripts/test-linux-release.sh
+      - name: Fetch build tree
+        env:
+          FALLBACK_PAT: ${{ secrets.GH_PAT }}
+        run: bash scripts/release.sh fetch "$APP_REF" "$V" "$RUNNER_TEMP/app-src"
       - name: Toolchain and workspace
         run: |
           "$RUNNER_TEMP/app-src/desktop/scripts/release/prepare.sh"
+      - name: Stage Hanzo Node sidecar
+        run: bash scripts/linux-hanzod.sh stage "${{ matrix.target }}" "$RUNNER_TEMP/app-src/desktop/src-tauri"
       - name: Signing key
         run: |
           "$RUNNER_TEMP/app-src/desktop/scripts/release/signing.sh" release
@@ -184,6 +196,11 @@ jobs:
           "$s/stage.sh" "$b/rpm/*.rpm" "$d/Hanzo_Desktop-${V}-1.${{ matrix.rpm }}.rpm"
           test -f "$d/Hanzo_Desktop_${V}_${{ matrix.arch }}.AppImage.sig"
           ls -l "$d"
+      - name: Verify Linux ABI (GLIBC <= 2.35), desktop entry, and sidecar
+        run: |
+          bash scripts/linux-verify.sh \
+            "$RUNNER_TEMP/dist/Hanzo_Desktop_${V}_${{ matrix.arch }}.deb" \
+            "$RUNNER_TEMP/dist/Hanzo_Desktop_${V}_${{ matrix.arch }}.AppImage"
       - name: Verify updater signatures
         run: |
           set -euo pipefail
