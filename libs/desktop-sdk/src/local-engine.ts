@@ -46,12 +46,17 @@ export function resolveRuntimeEndpoint(opts: {
   placement?: PlacementPolicy;
   localUrl?: string;
   cloudUrl?: string;
+  sovereignUrl?: string;
 } = {}): { placement: PlacementPolicy; baseUrl: string } {
   const placement: PlacementPolicy = opts.placement ?? 'private';
   const localUrl = (opts.localUrl || DEFAULT_HANZOD_URL).trim().replace(/\/+$/, '');
   const cloudUrl = (opts.cloudUrl || DEFAULT_CLOUD_API_URL).trim().replace(/\/+$/, '');
+  const sovereignUrl = (opts.sovereignUrl || '').trim().replace(/\/+$/, '');
   if (placement === 'cloud') {
     return { placement, baseUrl: cloudUrl };
+  }
+  if (placement === 'sovereign' && sovereignUrl) {
+    return { placement, baseUrl: sovereignUrl };
   }
   return { placement, baseUrl: localUrl };
 }

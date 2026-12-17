@@ -63,6 +63,65 @@ export {
 } from './components/EngineStatusBadge';
 
 export {
+  DaemonControlBar,
+  type DaemonControlBarProps,
+} from './components/DaemonControlBar';
+
+export {
+  DEFAULT_SOVEREIGNTY_POLICY,
+  SOVEREIGNTY_MODE_DESCRIPTIONS,
+  SOVEREIGNTY_STORAGE_KEY,
+  STARTER_LOCAL_MODELS,
+  allowsCloudEgress,
+  detectHardwareCapabilities,
+  isSovereigntyMode,
+  normalizeSovereigntyPolicy,
+  placementForSovereigntyMode,
+  recommendLocalModel,
+  resolveSovereigntyPolicy,
+  saveSovereigntyPolicy,
+  syncSovereigntyPolicyNative,
+  type AcceleratorType,
+  type HardwareCapabilities,
+  type HardwareModelRecommendation,
+  type LocalModelCandidate,
+  type SovereigntyMode,
+  type SovereigntyModeDescription,
+  type SovereigntyPolicy,
+  type SovereigntyStorage,
+} from './sovereign';
+
+export {
+  DOWNLOAD_CANCELLED_REASON,
+  LOCAL_MODELS_PROGRESS_EVENT,
+  cancelLocalModelPull,
+  formatDownloadPercent,
+  getLocalModelsStatus,
+  pullLocalModel,
+  removeLocalModel,
+  repairLocalModel,
+  verifyLocalModel,
+  type CachedModelEntry,
+  type FileVerificationEntry,
+  type LocalModelDownloadProgress,
+  type LocalModelsStatus,
+  type RepoVerificationReport,
+} from './local-models';
+
+export {
+  probeDaemonHealth,
+  restartHanzod,
+  restartLocalEngine,
+  startHanzod,
+  startLocalEngine,
+  stopHanzod,
+  stopLocalEngine,
+  type DaemonHealthSnapshot,
+  type HanzodDaemonHealth,
+  type LocalEngineDaemonHealth,
+} from './daemon';
+
+export {
   Zen7VariantSwitcher,
   type Zen7VariantSwitcherProps,
 } from './components/Zen7VariantSwitcher';
