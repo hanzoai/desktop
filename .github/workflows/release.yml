@@ -369,6 +369,7 @@ jobs:
             "$t/icons" \
             "$RUNNER_TEMP/msix-staging" \
             x64
+          bash scripts/windows-msix-manifest.sh normalize "$RUNNER_TEMP/msix-staging/AppxManifest.xml"
           MSYS_NO_PATHCONV=1 bash "$s/windows-msix.sh" pack \
             "$(cygpath -m "$RUNNER_TEMP/msix-staging")" \
             "$(cygpath -m "$msix_out")"
