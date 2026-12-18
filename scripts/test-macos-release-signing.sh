@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Contract tests for production macOS Developer ID signing & notarization.
+# Contract tests for isolated post-build macOS Developer ID signing & notarization.
 set -euo pipefail
 
 repo_root=$(cd "$(dirname "$0")/.." && pwd)
@@ -11,47 +11,87 @@ fail() {
   exit 1
 }
 
+bash -n "$helper"
+
 # 1. Production release workflow must NEVER set ad-hoc APPLE_SIGNING_IDENTITY: '-'.
 if grep -qE "APPLE_SIGNING_IDENTITY:[[:space:]]*['\"]?-['\"]?" "$workflow"; then
   fail "release.yml must not set ad-hoc APPLE_SIGNING_IDENTITY: '-'"
 fi
 
-# 2. Workflow must invoke fail-closed credential loading and notarization verification.
-grep -q "scripts/macos-apple-signing.sh load-creds" "$workflow" \
-  || fail "release.yml must load Apple signing credentials via scripts/macos-apple-signing.sh"
-grep -q "scripts/macos-apple-signing.sh verify-and-notarize" "$workflow" \
-  || fail "release.yml must build, sign, notarize, and verify via scripts/macos-apple-signing.sh"
+# 2. Workflow must invoke macos-apple-signing.sh strictly in post-build sign-macos, NEVER in build-macos.
+python3 - "$workflow" <<'PY'
+import re, sys
+from pathlib import Path
 
-# 3. Helper script must reject ad-hoc identity and missing credentials (fail-closed).
+raw = Path(sys.argv[1]).read_text(encoding="utf-8")
+
+def extract_job(name: str) -> str:
+    m = re.search(rf'^  {re.escape(name)}:\n(.*?)(?=^  [a-zA-Z0-9_-]+:|\Z)', raw, re.M | re.S)
+    assert m, f"missing job {name!r} in release.yml"
+    return m.group(1)
+
+build_macos = extract_job("build-macos")
+assert "macos-apple-signing.sh" not in build_macos, "build-macos must not invoke macos-apple-signing.sh"
+assert "APPLE_" not in build_macos, "build-macos must not reference APPLE_* credentials"
+assert "KMS_" not in build_macos, "build-macos must not reference KMS_* credentials"
+
+sign_macos = extract_job("sign-macos")
+assert "scripts/macos-apple-signing.sh sign-and-notarize" in sign_macos, \
+    "sign-macos must run post-build sign-and-notarize via scripts/macos-apple-signing.sh"
+for forbidden_cmd in ("pnpm ", "npm ", "cargo ", "vite ", "tauri build"):
+    assert forbidden_cmd not in sign_macos, f"sign-macos must not run build command {forbidden_cmd!r}"
+PY
+
+# 3. Helper script must NEVER export credentials into GITHUB_ENV and NEVER run build tools.
+if grep -vE '^[[:space:]]*#' "$helper" | grep -q 'GITHUB_ENV'; then
+  fail "macos-apple-signing.sh must never write Apple credentials to GITHUB_ENV"
+fi
+if grep -vE '^[[:space:]]*#' "$helper" | grep -qE '\b(pnpm|npm|cargo|vite|tauri build)\b'; then
+  fail "macos-apple-signing.sh must never invoke build commands"
+fi
+
+# 4. Helper must reject ad-hoc identity, missing KMS creds, and ambient APPLE_* GitHub secrets fallback.
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
+mkdir -p "$tmp/Hanzo.app/Contents/MacOS"
 
-if env -i PATH="$PATH" APPLE_SIGNING_IDENTITY='-' bash "$helper" load-creds "$tmp/missing-kms.sh" >/dev/null 2>&1; then
+if env -i PATH="$PATH" APPLE_SIGNING_IDENTITY='-' bash "$helper" sign-and-notarize "$tmp/Hanzo.app" "$tmp/out.dmg" >/dev/null 2>&1; then
   fail "helper must reject APPLE_SIGNING_IDENTITY='-'"
 fi
 
-if env -i PATH="$PATH" bash "$helper" load-creds "$tmp/missing-kms.sh" >/dev/null 2>&1; then
-  fail "helper must fail closed when Apple credentials are missing"
+if env -i PATH="$PATH" bash "$helper" sign-and-notarize "$tmp/Hanzo.app" "$tmp/out.dmg" >/dev/null 2>&1; then
+  fail "helper must fail closed when scoped KMS credentials are missing"
 fi
 
-# 4. Helper must export all 5 credentials into GITHUB_ENV when present.
-gh_env="$tmp/github.env"
-: > "$gh_env"
-env -i PATH="$PATH" \
-  GITHUB_ENV="$gh_env" \
+if env -i PATH="$PATH" \
   APPLE_CERTIFICATE="cert-b64" \
   APPLE_CERTIFICATE_PASSWORD="pw" \
   APPLE_API_ISSUER="issuer-id" \
   APPLE_API_KEY="key-id" \
   APPLE_API_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----" \
-  bash "$helper" load-creds "$tmp/missing-kms.sh" >/dev/null
+  KMS_SIGN_CLIENT_ID="cid" \
+  KMS_SIGN_CLIENT_SECRET="csec" \
+  KMS_NOTARY_CLIENT_ID="ncid" \
+  KMS_NOTARY_CLIENT_SECRET="ncsec" \
+  bash "$helper" sign-and-notarize "$tmp/Hanzo.app" "$tmp/out.dmg" >/dev/null 2>&1; then
+  fail "helper must reject ambient APPLE_* env vars (no GitHub secrets fallback)"
+fi
 
-for var in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_API_ISSUER APPLE_API_KEY APPLE_API_PRIVATE_KEY; do
-  grep -q "^${var}<<__HANZO_EOF__$" "$gh_env" || fail "missing $var in GITHUB_ENV export"
-done
+if env -i PATH="$PATH" \
+  KMS_CLIENT_SECRET="broad-secret" \
+  KMS_SIGN_CLIENT_ID="cid" \
+  KMS_SIGN_CLIENT_SECRET="csec" \
+  KMS_NOTARY_CLIENT_ID="ncid" \
+  KMS_NOTARY_CLIENT_SECRET="ncsec" \
+  bash "$helper" sign-and-notarize "$tmp/Hanzo.app" "$tmp/out.dmg" >/dev/null 2>&1; then
+  fail "helper must reject broad KMS_CLIENT_SECRET"
+fi
 
-# 5. Helper must check Developer ID authority, hardened runtime, stapler, syspolicy_check, notarytool, and spctl.
+# 5. Helper must check Developer ID authority, hardened runtime, ephemeral keychain cleanup in trap EXIT,
+#    stapler, syspolicy_check, notarytool, and spctl.
 for needle in \
+  "trap cleanup EXIT" \
+  "security delete-keychain" \
   "Authority=Developer ID Application:" \
   "Signature=adhoc" \
   "codesign --verify --deep --strict" \
@@ -61,7 +101,7 @@ for needle in \
   "xcrun stapler staple" \
   "spctl --assess --type open"
 do
-  grep -qF "$needle" "$helper" || fail "helper missing required verification gate: $needle"
+  grep -qF "$needle" "$helper" || fail "helper missing required verification/isolation gate: $needle"
 done
 
 printf 'macOS production signing & notarization contract tests passed\n'
