@@ -48,6 +48,18 @@ jobs:
             cargo check --manifest-path "crates/$crate/Cargo.toml" --target x86_64-pc-windows-msvc --tests
           done
 
+      - name: Install native hanzo CLI
+        run: |
+          set -euo pipefail
+          curl -fsSL https://hanzo.sh | sh
+          export PATH="$HOME/.hanzo/bin:$HOME/.local/bin:$PATH"
+          if ! hanzo release --help >/dev/null 2>&1; then
+            cargo install --git https://github.com/hanzoai/cli --branch main --bin hanzo --locked
+            echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          fi
+          echo "$HOME/.hanzo/bin" >> "$GITHUB_PATH"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
       - name: Secret-logging and release packaging checks
         run: |
           python3 scripts/test_check_secret_logging.py
