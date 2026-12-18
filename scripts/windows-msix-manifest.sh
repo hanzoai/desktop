@@ -100,6 +100,26 @@ cmd_normalize() {
   done < "$manifest"
 
   [[ "$found" -eq 1 ]] || fail "missing Identity[@Publisher] attribute in $manifest"
+  # Older app tags generated a large tile without its required wide tile.
+  # Keep namespace prefixes (including IgnorableNamespaces) and valid pairs.
+  if grep -Fq 'Square310x310Logo' "$tmp"; then
+    python3 - "$tmp" <<'PY'
+from pathlib import Path
+import sys
+from xml.dom import minidom
+
+path = Path(sys.argv[1])
+uap = "http://schemas.microsoft.com/appx/manifest/uap/windows10"
+with minidom.parse(str(path)) as doc:
+    changed = False
+    for tile in doc.getElementsByTagNameNS(uap, "DefaultTile"):
+        if tile.hasAttribute("Square310x310Logo") and not tile.getAttribute("Wide310x150Logo"):
+            tile.removeAttribute("Square310x310Logo")
+            changed = True
+    if changed:
+        path.write_bytes(doc.toxml(encoding="utf-8"))
+PY
+  fi
   mv "$tmp" "$manifest"
   trap - RETURN
 }

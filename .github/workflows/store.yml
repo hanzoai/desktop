@@ -1,0 +1,50 @@
+name: Desktop store
+on:
+  workflow_call:
+    inputs:
+      version: {required: true, type: string}
+      receipts: {required: true, type: string}
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  store:
+    if: >-
+      github.repository_id == '1353750648' && github.repository_owner_id == '16248274'
+      && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+      && github.workflow_ref == 'hanzoai/desktop/.github/workflows/release.yml@refs/heads/main'
+      && github.workflow_sha == github.sha
+    environment: desktop-publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    env:
+      RECEIPTS: ${{ inputs.receipts }}
+      V: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - id: inputs
+        run: python3 -I scripts/release-artifacts.py ids store >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          artifact-ids: ${{ steps.inputs.outputs.ids }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/incoming
+      - run: python3 -I scripts/release-artifacts.py unpack store
+      - name: Install reviewed Microsoft Store CLI
+        env:
+          CLI_URL: ${{ vars.MSSTORE_CLI_URL }}
+          CLI_SHA: ${{ vars.MSSTORE_CLI_SHA256 }}
+        run: |
+          set -euo pipefail
+          [[ "$CLI_URL" == https://github.com/microsoft/msstore-cli/releases/download/* ]]
+          [[ "$CLI_SHA" =~ ^[0-9a-f]{64}$ ]]
+          curl -fsSL --proto '=https' --proto-redir '=https' "$CLI_URL" -o "$RUNNER_TEMP/msstore.zip"
+          echo "$CLI_SHA  $RUNNER_TEMP/msstore.zip" | sha256sum --check -
+          unzip -j "$RUNNER_TEMP/msstore.zip" 'msstore' -d "$RUNNER_TEMP/store-cli"
+          chmod +x "$RUNNER_TEMP/store-cli/msstore"
+          echo "$RUNNER_TEMP/store-cli" >> "$GITHUB_PATH"
+      - run: python3 -I scripts/release-credentials.py publish

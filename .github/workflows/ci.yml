@@ -52,6 +52,7 @@ jobs:
         run: |
           python3 scripts/test_check_secret_logging.py
           python3 scripts/check-secret-logging.py crates examples/minimal-chat-desktop/src-tauri
+          python3 -I scripts/test-release-isolation.py
           bash scripts/test-macos-release-signing.sh
           bash scripts/test-linux-release.sh
           bash scripts/test-windows-msix-manifest.sh

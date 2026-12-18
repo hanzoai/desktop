@@ -16,41 +16,20 @@ if grep -qE "APPLE_SIGNING_IDENTITY:[[:space:]]*['\"]?-['\"]?" "$workflow"; then
   fail "release.yml must not set ad-hoc APPLE_SIGNING_IDENTITY: '-'"
 fi
 
-# 2. Workflow must invoke fail-closed credential loading and notarization verification.
-grep -q "scripts/macos-apple-signing.sh load-creds" "$workflow" \
-  || fail "release.yml must load Apple signing credentials via scripts/macos-apple-signing.sh"
-grep -q "scripts/macos-apple-signing.sh verify-and-notarize" "$workflow" \
-  || fail "release.yml must build, sign, notarize, and verify via scripts/macos-apple-signing.sh"
-
-# 3. Helper script must reject ad-hoc identity and missing credentials (fail-closed).
-tmp=$(mktemp -d)
-trap 'rm -rf "$tmp"' EXIT
-
-if env -i PATH="$PATH" APPLE_SIGNING_IDENTITY='-' bash "$helper" load-creds "$tmp/missing-kms.sh" >/dev/null 2>&1; then
-  fail "helper must reject APPLE_SIGNING_IDENTITY='-'"
+# A sign job handles prebuilt artifacts only. Credentials stay inside the process.
+grep -q "scripts/release-credentials.py sign" "$repo_root/.github/workflows/sign.yml" || fail "missing signer"
+grep -q "verify-and-notarize" "$repo_root/scripts/release-credentials.py" || fail "missing notarization step"
+if grep -Eq "pnpm|cargo |npm |GITHUB_ENV|source " "$helper"; then
+  fail "forbidden build, credential export or sourced code"
+fi
+if env -i PATH="$PATH" APPLE_SIGNING_IDENTITY='-' bash "$helper" verify-and-notarize >/dev/null 2>&1; then
+  fail "ad-hoc signing allowed"
+fi
+if env -i PATH="$PATH" bash "$helper" verify-and-notarize >/dev/null 2>&1; then
+  fail "credentials must be mandatory"
 fi
 
-if env -i PATH="$PATH" bash "$helper" load-creds "$tmp/missing-kms.sh" >/dev/null 2>&1; then
-  fail "helper must fail closed when Apple credentials are missing"
-fi
-
-# 4. Helper must export all 5 credentials into GITHUB_ENV when present.
-gh_env="$tmp/github.env"
-: > "$gh_env"
-env -i PATH="$PATH" \
-  GITHUB_ENV="$gh_env" \
-  APPLE_CERTIFICATE="cert-b64" \
-  APPLE_CERTIFICATE_PASSWORD="pw" \
-  APPLE_API_ISSUER="issuer-id" \
-  APPLE_API_KEY="key-id" \
-  APPLE_API_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----" \
-  bash "$helper" load-creds "$tmp/missing-kms.sh" >/dev/null
-
-for var in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_API_ISSUER APPLE_API_KEY APPLE_API_PRIVATE_KEY; do
-  grep -q "^${var}<<__HANZO_EOF__$" "$gh_env" || fail "missing $var in GITHUB_ENV export"
-done
-
-# 5. Helper must check Developer ID authority, hardened runtime, stapler, syspolicy_check, notarytool, and spctl.
+# 3. Helper must check Developer ID authority, hardened runtime, stapler, syspolicy_check, notarytool, and spctl.
 for needle in \
   "Authority=Developer ID Application:" \
   "Signature=adhoc" \

@@ -96,7 +96,22 @@ if MSIX_PUBLISHER="" bash "$script" normalize "$m4" >/dev/null 2>&1; then
   exit 1
 fi
 
-# 6. Verify release.yml runs windows-msix-manifest.sh between prepare and pack,
+# 6. Handle an older tagged manifest without removing valid large tiles.
+m5="$tmp/tiles.xml"
+write_manifest "$m5" 'CN=Hanzo AI, Inc.'
+sed -e '/<\/Package>/i\
+  <uap:DefaultTile Square71x71Logo="small.png" Square310x310Logo="orphan.png" />\
+  <uap:DefaultTile Square310x310Logo="large.png" Wide310x150Logo="wide.png" />' \
+  "$m5" > "$tmp/staged.xml"
+MSIX_PUBLISHER="" bash "$script" normalize "$tmp/staged.xml"
+validate_manifest "$tmp/staged.xml" 'CN="Hanzo AI, Inc."'
+grep -Fq 'Square71x71Logo="small.png"' "$tmp/staged.xml"
+grep -Fq 'Square310x310Logo="large.png"' "$tmp/staged.xml"
+grep -Fq 'Wide310x150Logo="wide.png"' "$tmp/staged.xml"
+grep -Fq 'xmlns:rescap=' "$tmp/staged.xml"
+if grep -Fq 'orphan.png' "$tmp/staged.xml"; then exit 1; fi
+
+# 7. Verify release.yml runs windows-msix-manifest.sh between prepare and pack,
 # and ci.yml runs this regression test.
 python3 - "$release_yml" "$ci_yml" <<'PY'
 import re, sys

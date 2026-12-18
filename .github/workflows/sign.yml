@@ -1,0 +1,61 @@
+name: Desktop sign
+on:
+  workflow_call:
+    inputs:
+      version: {required: true, type: string}
+      receipts: {required: true, type: string}
+    outputs:
+      signed:
+        value: ${{ jobs.sign.outputs.signed }}
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  sign:
+    if: >-
+      github.repository_id == '1353750648' && github.repository_owner_id == '16248274'
+      && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+      && github.workflow_ref == 'hanzoai/desktop/.github/workflows/release.yml@refs/heads/main'
+      && github.workflow_sha == github.sha
+    environment: desktop-sign
+    runs-on: macos-15
+    timeout-minutes: 240
+    outputs:
+      signed: ${{ steps.record.outputs.signed }}
+    env:
+      RECEIPTS: ${{ inputs.receipts }}
+      V: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - id: inputs
+        run: python3 -I scripts/release-artifacts.py ids build >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          artifact-ids: ${{ steps.inputs.outputs.ids }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/incoming
+      - run: python3 -I scripts/release-artifacts.py unpack build
+      - name: Verify pinned Tauri signer
+        run: bash scripts/prepare-signer.sh
+      - name: Sign and notarize
+        run: python3 -I scripts/release-credentials.py sign
+      - name: Verify signed updater bundles
+        run: OPENSSL="$(brew --prefix openssl@3)/bin/openssl" python3 -I scripts/verify-updater.py
+      - id: pack
+        shell: bash
+        run: python3 -I scripts/release-artifacts.py pack "signed" "$RUNNER_TEMP/dist" >> "$GITHUB_OUTPUT"
+      - id: upload
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: desktop-signed-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/transfer/signed.tar
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 2
+      - id: record
+        shell: bash
+        run: echo "signed=${{ steps.upload.outputs.artifact-id }}:${{ steps.pack.outputs.sha }}" >> "$GITHUB_OUTPUT"

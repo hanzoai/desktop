@@ -50,8 +50,8 @@ assert ws, "missing windows-store job in release.yml"
 ws_job = ws.group(1)
 assert "hanzoai/spa.git" in ws_job and "spa.exe" in ws_job and "GITHUB_PATH" in ws_job, \
     "windows-store job must build spa.exe and add its directory to GITHUB_PATH"
-assert "cargo fetch" in ws_job and "kms.sh" in ws_job, \
-    "windows-store job must prefetch private Cargo git dependencies via KMS deploy token"
+assert "cargo fetch" in ws_job and "kms.sh" not in ws_job and "DESKTOP_SOURCE_READ_TOKEN" in ws_job, \
+    "windows-store job must prefetch private Cargo git dependencies via read-only source access"
 assert "MSYS_NO_PATHCONV=1" in ws_job, \
     "windows-store job must set MSYS_NO_PATHCONV=1 when invoking makeappx via windows-msix.sh pack"
 
