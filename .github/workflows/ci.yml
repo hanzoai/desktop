@@ -54,3 +54,4 @@ jobs:
           python3 scripts/check-secret-logging.py crates examples/minimal-chat-desktop/src-tauri
           bash scripts/test-macos-release-signing.sh
           bash scripts/test-linux-release.sh
+          bash scripts/test-windows-msix-manifest.sh
