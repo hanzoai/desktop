@@ -25,8 +25,8 @@ rel = Path(sys.argv[1]).read_text(encoding="utf-8")
 ci = Path(sys.argv[2]).read_text(encoding="utf-8")
 forge = Path(sys.argv[3]).read_text(encoding="utf-8")
 
-m = re.search(r'^  linux:\n(.*?)(?=^  \w[\w-]*:|\Z)', rel, re.M | re.S)
-assert m, "missing linux job in release.yml"
+m = re.search(r'^  build-linux:\n(.*?)(?=^  \w[\w-]*:|\Z)', rel, re.M | re.S)
+assert m, "missing build-linux job in release.yml"
 linux_job = m.group(1)
 
 assert "runner: ubuntu-latest" not in linux_job, "linux job must not use ubuntu-latest (causes GLIBC_2.43 ABI lock-in)"
@@ -45,15 +45,15 @@ build_pos = linux_job.index("pnpm exec tauri build")
 assert dep_pos < fetch_pos < patch_pos < build_pos, \
     "linux job step ordering must be deps -> fetch -> ensure-desktop-exec -> tauri build"
 
-ws = re.search(r'^  windows-store:\n(.*?)(?=^  \w[\w-]*:|\Z)', rel, re.M | re.S)
-assert ws, "missing windows-store job in release.yml"
+ws = re.search(r'^  build-windows-store:\n(.*?)(?=^  \w[\w-]*:|\Z)', rel, re.M | re.S)
+assert ws, "missing build-windows-store job in release.yml"
 ws_job = ws.group(1)
 assert "hanzoai/spa.git" in ws_job and "spa.exe" in ws_job and "GITHUB_PATH" in ws_job, \
-    "windows-store job must build spa.exe and add its directory to GITHUB_PATH"
-assert "cargo fetch" in ws_job and "kms.sh" in ws_job, \
-    "windows-store job must prefetch private Cargo git dependencies via KMS deploy token"
+    "build-windows-store job must build spa.exe and add its directory to GITHUB_PATH"
+assert "cargo fetch" in ws_job and "SOURCE_FETCH_TOKEN" in ws_job and "kms.sh" not in ws_job, \
+    "build-windows-store job must prefetch private Cargo git dependencies via read-only SOURCE_FETCH_TOKEN (zero KMS)"
 assert "MSYS_NO_PATHCONV=1" in ws_job, \
-    "windows-store job must set MSYS_NO_PATHCONV=1 when invoking makeappx via windows-msix.sh pack"
+    "build-windows-store job must set MSYS_NO_PATHCONV=1 when invoking makeappx via windows-msix.sh pack"
 
 # Verify CI/CD workflows have valid permissions
 assert "runs-on: ubuntu-latest" in ci, "ci.yml must run on ubuntu-latest"

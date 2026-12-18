@@ -55,3 +55,4 @@ jobs:
           bash scripts/test-macos-release-signing.sh
           bash scripts/test-linux-release.sh
           bash scripts/test-windows-msix-manifest.sh
+          bash scripts/test-release-security.sh

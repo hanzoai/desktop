@@ -105,8 +105,8 @@ from pathlib import Path
 rel = Path(sys.argv[1]).read_text(encoding="utf-8")
 ci = Path(sys.argv[2]).read_text(encoding="utf-8")
 
-ws = re.search(r'^  windows-store:\n(.*?)(?=^  \w[\w-]*:|\Z)', rel, re.M | re.S)
-assert ws, "missing windows-store job in release.yml"
+ws = re.search(r'^  build-windows-store:\n(.*?)(?=^  \w[\w-]*:|\Z)', rel, re.M | re.S)
+assert ws, "missing build-windows-store job in release.yml"
 ws_job = ws.group(1)
 
 prep_pos = ws_job.index('windows-msix.sh" prepare')
