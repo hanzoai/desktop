@@ -53,12 +53,13 @@ jobs:
           set -euo pipefail
           curl -fsSL https://hanzo.sh | sh
           export PATH="$HOME/.hanzo/bin:$HOME/.local/bin:$PATH"
-          if ! hanzo release --help >/dev/null 2>&1; then
+          if ! hanzo release pin-check --help 2>&1 | grep -q -- '--sha'; then
             cargo install --git https://github.com/hanzoai/cli --branch main --bin hanzo --locked
             echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          else
+            echo "$HOME/.hanzo/bin" >> "$GITHUB_PATH"
+            echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           fi
-          echo "$HOME/.hanzo/bin" >> "$GITHUB_PATH"
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
       - name: Secret-logging and release packaging checks
         run: |
