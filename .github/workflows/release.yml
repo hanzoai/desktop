@@ -7,23 +7,24 @@
 #      - Pins source to an explicit immutable 40-char commit SHA ([0-9a-f]{40})
 #      - Emits immutable unsigned bundles + SHA256SUMS.unsigned
 #   2. SIGN   (sign-macos, sign-linux, sign-windows)
-#      - permissions: { contents: read }
+#      - permissions: { contents: read, id-token: write }
 #      - Consumes ONLY immutable unsigned artifacts (verified against SHA256SUMS.unsigned)
 #      - Executes ZERO repo-controlled npm/pnpm/cargo/vite/tauri build commands
-#      - Authenticates to Hanzo KMS exclusively via scoped per-purpose principals
-#        (NO GitHub Actions secrets fallback for production signing):
+#      - Updater minisign signing runs via native `hanzo release sign-updater`
+#        using short-lived GitHub OIDC -> Hanzo IAM workload JWT exchange
+#        (<= 300s TTL) against non-exportable KMS remote signing (`POST /v1/kms/sign`)
+#        with ZERO raw `TAURI_SIGNING_PRIVATE_KEY` export.
+#      - macOS Apple Developer ID codesign/notarytool uses scoped principals:
 #          * hanzo-desktop-sign   -> KMS_DESKTOP_SIGN_CLIENT_ID / KMS_DESKTOP_SIGN_CLIENT_SECRET
 #                                    (reads ONLY /desktop/APPLE_CERTIFICATE*)
 #          * hanzo-desktop-notary -> KMS_DESKTOP_NOTARY_CLIENT_ID / KMS_DESKTOP_NOTARY_CLIENT_SECRET
 #                                    (reads ONLY /desktop/APPLE_API_*)
-#          * hanzo-desktop-update -> KMS_DESKTOP_UPDATE_CLIENT_ID / KMS_DESKTOP_UPDATE_CLIENT_SECRET
-#                                    (reads ONLY /desktop/TAURI_SIGNING_PRIVATE_KEY*)
 #      - Emits signed bundles + SHA256SUMS.signed
 #   3. PUBLISH (publish)
 #      - permissions: { contents: write } ONLY (sole job with write scope)
-#      - ZERO signing or KMS credentials
+#      - ZERO signing or KMS credentials, ZERO id-token: write
 #      - Verifies every artifact SHA-256 digest and every minisign updater signature
-#        before creating/updating the GitHub Release, SHA256SUMS, and latest.json
+#        via `hanzo release checksums` and `hanzo kms verify` before publishing
 #
 # Staged Migration Notes:
 #   - Before enabling production runs on this hardened pipeline, provision the three
@@ -60,10 +61,10 @@ on:
         required: false
         default: 'hanzo-desktop-notary'
         type: string
-      kms_update_principal:
-        description: 'Scoped KMS principal for Tauri updater minisign signing (staged migration)'
+      kms_update_key:
+        description: 'Non-exportable KMS signing key reference for Tauri updater bundles'
         required: false
-        default: 'hanzo-desktop-update'
+        default: 'desktop-updater'
         type: string
 
 # Least-privilege default: read-only across all jobs except isolated `publish`.
@@ -93,8 +94,17 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Install native hanzo CLI
+        run: |
+          set -euo pipefail
+          curl -fsSL https://hanzo.sh | sh
+          echo "$HOME/.hanzo/bin" >> "$GITHUB_PATH"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - id: meta
-        run: bash scripts/release.sh meta "${{ inputs.version }}" "${{ inputs.app_ref }}"
+        run: |
+          set -euo pipefail
+          hanzo release pin-check --sha "${{ inputs.app_ref }}" --version "${{ inputs.version }}"
+          bash scripts/release.sh meta "${{ inputs.version }}" "${{ inputs.app_ref }}"
 
   # ============================================================================
   # STAGE 1: ISOLATED UNSIGNED BUILDS (contents: read, ZERO KMS/signing creds)
@@ -130,6 +140,12 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Install native hanzo CLI
+        run: |
+          set -euo pipefail
+          curl -fsSL https://hanzo.sh | sh
+          echo "$HOME/.hanzo/bin" >> "$GITHUB_PATH"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - name: Test macOS signing & Node packaging
         if: matrix.arch == 'universal'
         run: |
@@ -162,8 +178,8 @@ jobs:
           if [ -f "$RUNNER_TEMP/app-src/desktop/src-tauri/entitlements.plist" ]; then
             cp "$RUNNER_TEMP/app-src/desktop/src-tauri/entitlements.plist" "$u/entitlements.plist"
           fi
-          bash scripts/updater-sign.sh extract-pubkey "$RUNNER_TEMP/app-src/desktop/src-tauri" "$u/updater.pubkey"
-          bash scripts/release.sh digest "$u" "$u/SHA256SUMS.unsigned"
+          hanzo release extract-pubkey "$RUNNER_TEMP/app-src/desktop/src-tauri" --out "$u/updater.pubkey"
+          hanzo release checksums "$u" --out "$u/SHA256SUMS.unsigned"
           ls -l "$u"
       - name: Upload immutable unsigned macOS artifact
         uses: actions/upload-artifact@v4
@@ -216,6 +232,12 @@ jobs:
             libasound2-dev libsoup-3.0-dev libxdo-dev xdg-utils patchelf desktop-file-utils \
             squashfs-tools file zsync gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
             libglib2.0-bin libgtk-3-bin libgdk-pixbuf2.0-bin rpm
+      - name: Install native hanzo CLI
+        run: |
+          set -euo pipefail
+          curl -fsSL https://hanzo.sh | sh
+          echo "$HOME/.hanzo/bin" >> "$GITHUB_PATH"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - name: Test Linux release & hanzod packaging guards
         if: matrix.arch == 'amd64'
         run: bash scripts/test-linux-release.sh
@@ -251,14 +273,14 @@ jobs:
           "$s/stage.sh" "$b/deb/*.deb" "$u/Hanzo_Desktop_${V}_${{ matrix.arch }}.deb"
           "$s/stage.sh" "$b/rpm/*.rpm" "$u/Hanzo_Desktop-${V}-1.${{ matrix.rpm }}.rpm"
           rm -f "$u"/*.sig
-          bash scripts/updater-sign.sh extract-pubkey "$RUNNER_TEMP/app-src/desktop/src-tauri" "$u/updater.pubkey"
+          hanzo release extract-pubkey "$RUNNER_TEMP/app-src/desktop/src-tauri" --out "$u/updater.pubkey"
           ls -l "$u"
       - name: Verify Linux ABI (GLIBC <= 2.35), desktop entry, and sidecar
         run: |
           bash scripts/linux-verify.sh \
             "$RUNNER_TEMP/unsigned/Hanzo_Desktop_${V}_${{ matrix.arch }}.deb" \
             "$RUNNER_TEMP/unsigned/Hanzo_Desktop_${V}_${{ matrix.arch }}.AppImage"
-          bash scripts/release.sh digest "$RUNNER_TEMP/unsigned" "$RUNNER_TEMP/unsigned/SHA256SUMS.unsigned"
+          hanzo release checksums "$RUNNER_TEMP/unsigned" --out "$RUNNER_TEMP/unsigned/SHA256SUMS.unsigned"
       - name: Upload immutable unsigned Linux artifact
         uses: actions/upload-artifact@v4
         with:
@@ -286,6 +308,12 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Install native hanzo CLI
+        run: |
+          set -euo pipefail
+          curl -fsSL https://hanzo.sh | sh
+          echo "$HOME/.hanzo/bin" >> "$GITHUB_PATH"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - name: Fetch immutable source commit
         env:
           SOURCE_FETCH_TOKEN: ${{ secrets.GH_PAT }}
@@ -332,8 +360,8 @@ jobs:
           bash "$s/windows-msix.sh" winget "$V" "$setup_url" "$setup_sha" "$RUNNER_TEMP/winget"
           (cd "$RUNNER_TEMP/winget" && zip -qr -X -1 "$u/Hanzo_Desktop_${V}_winget.zip" .)
 
-          bash scripts/updater-sign.sh extract-pubkey "$t" "$u/updater.pubkey"
-          bash scripts/release.sh digest "$u" "$u/SHA256SUMS.unsigned"
+          hanzo release extract-pubkey "$t" --out "$u/updater.pubkey"
+          hanzo release checksums "$u" --out "$u/SHA256SUMS.unsigned"
           ls -l "$u"
       - name: Upload immutable unsigned Windows artifact
         uses: actions/upload-artifact@v4
@@ -369,6 +397,13 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: x86_64-pc-windows-msvc
+      - name: Install native hanzo CLI
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsSL https://hanzo.sh | sh
+          echo "$HOME/.hanzo/bin" >> "$GITHUB_PATH"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - name: Fetch immutable source commit
         shell: bash
         env:
@@ -433,7 +468,7 @@ jobs:
           MSYS_NO_PATHCONV=1 bash "$s/windows-msix.sh" pack \
             "$(cygpath -m "$RUNNER_TEMP/msix-staging")" \
             "$(cygpath -m "$msix_out")"
-          bash scripts/release.sh digest "$u" "$u/SHA256SUMS.unsigned"
+          hanzo release checksums "$u" --out "$u/SHA256SUMS.unsigned"
       - name: Upload immutable unsigned Windows Store MSIX artifact
         uses: actions/upload-artifact@v4
         with:
@@ -455,6 +490,7 @@ jobs:
     needs: [meta, build-macos]
     permissions:
       contents: read
+      id-token: write
     strategy:
       fail-fast: false
       matrix:
@@ -469,13 +505,20 @@ jobs:
     timeout-minutes: 60
     env:
       V: ${{ needs.meta.outputs.version }}
+      APP_REF: ${{ needs.meta.outputs.app_ref }}
       KMS_SIGN_PRINCIPAL: ${{ inputs.kms_sign_principal || 'hanzo-desktop-sign' }}
       KMS_NOTARY_PRINCIPAL: ${{ inputs.kms_notary_principal || 'hanzo-desktop-notary' }}
-      KMS_UPDATE_PRINCIPAL: ${{ inputs.kms_update_principal || 'hanzo-desktop-update' }}
+      KMS_UPDATE_KEY: ${{ inputs.kms_update_key || 'desktop-updater' }}
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Install native hanzo CLI
+        run: |
+          set -euo pipefail
+          curl -fsSL https://hanzo.sh | sh
+          echo "$HOME/.hanzo/bin" >> "$GITHUB_PATH"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - name: Download immutable unsigned macOS artifact
         uses: actions/download-artifact@v4
         with:
@@ -484,7 +527,7 @@ jobs:
       - name: Verify unsigned artifact SHA-256 digests and extract .app
         run: |
           set -euo pipefail
-          bash scripts/release.sh verify-digests "$RUNNER_TEMP/unsigned" "$RUNNER_TEMP/unsigned/SHA256SUMS.unsigned"
+          hanzo release checksums "$RUNNER_TEMP/unsigned" --verify "$RUNNER_TEMP/unsigned/SHA256SUMS.unsigned"
           rm -rf "$RUNNER_TEMP/work" "$RUNNER_TEMP/signed"
           mkdir -p "$RUNNER_TEMP/work" "$RUNNER_TEMP/signed"
           tar -xzf "$RUNNER_TEMP/unsigned/Hanzo_Desktop_${V}_${{ matrix.arch }}.unsigned.app.tar.gz" -C "$RUNNER_TEMP/work"
@@ -510,22 +553,25 @@ jobs:
             "$entitlements"
       - name: Verify Hanzo Node sidecar in signed app bundle
         run: bash scripts/macos-hanzod.sh verify "${{ matrix.tauri_target }}" "$RUNNER_TEMP/work/Hanzo.app"
-      - name: Package and minisign universal updater archive
+      - name: Package and remotely sign universal updater archive via Hanzo KMS OIDC
         if: matrix.arch == 'universal'
-        env:
-          KMS_UPDATE_CLIENT_ID: ${{ secrets.KMS_DESKTOP_UPDATE_CLIENT_ID }}
-          KMS_UPDATE_CLIENT_SECRET: ${{ secrets.KMS_DESKTOP_UPDATE_CLIENT_SECRET }}
         run: |
           set -euo pipefail
-          command -v minisign >/dev/null 2>&1 || brew install minisign
           archive="$RUNNER_TEMP/signed/Hanzo_Desktop_${V}_universal.app.tar.gz"
           tar -czf "$archive" -C "$RUNNER_TEMP/work" "Hanzo.app"
-          bash scripts/updater-sign.sh sign "$RUNNER_TEMP/unsigned/updater.pubkey" "$archive"
+          hanzo release sign-updater "$archive" \
+            --key "$KMS_UPDATE_KEY" \
+            --expected-pubkey "$RUNNER_TEMP/unsigned/updater.pubkey" \
+            --repo-id "$RELEASE_REPO" \
+            --commit-sha "$APP_REF" \
+            --version "$V" \
+            --workflow-ref "$GITHUB_WORKFLOW_REF" \
+            --workflow-sha "$GITHUB_SHA"
       - name: Emit signed macOS SHA-256 digest manifest
         run: |
           set -euo pipefail
           cp "$RUNNER_TEMP/unsigned/updater.pubkey" "$RUNNER_TEMP/signed/updater.pubkey"
-          bash scripts/release.sh digest "$RUNNER_TEMP/signed" "$RUNNER_TEMP/signed/SHA256SUMS.signed"
+          hanzo release checksums "$RUNNER_TEMP/signed" --out "$RUNNER_TEMP/signed/SHA256SUMS.signed"
           ls -l "$RUNNER_TEMP/signed"
       - name: Upload signed macOS artifact
         uses: actions/upload-artifact@v4
@@ -542,20 +588,23 @@ jobs:
     needs: [meta, build-linux]
     permissions:
       contents: read
+      id-token: write
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
       V: ${{ needs.meta.outputs.version }}
-      KMS_UPDATE_PRINCIPAL: ${{ inputs.kms_update_principal || 'hanzo-desktop-update' }}
+      APP_REF: ${{ needs.meta.outputs.app_ref }}
+      KMS_UPDATE_KEY: ${{ inputs.kms_update_key || 'desktop-updater' }}
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Install minisign
+      - name: Install native hanzo CLI
         run: |
           set -euo pipefail
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends minisign
+          curl -fsSL https://hanzo.sh | sh
+          echo "$HOME/.hanzo/bin" >> "$GITHUB_PATH"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - name: Download immutable unsigned Linux amd64 artifact
         uses: actions/download-artifact@v4
         with:
@@ -569,8 +618,8 @@ jobs:
       - name: Verify unsigned artifact SHA-256 digests
         run: |
           set -euo pipefail
-          bash scripts/release.sh verify-digests "$RUNNER_TEMP/unsigned-amd64" "$RUNNER_TEMP/unsigned-amd64/SHA256SUMS.unsigned"
-          bash scripts/release.sh verify-digests "$RUNNER_TEMP/unsigned-arm64" "$RUNNER_TEMP/unsigned-arm64/SHA256SUMS.unsigned"
+          hanzo release checksums "$RUNNER_TEMP/unsigned-amd64" --verify "$RUNNER_TEMP/unsigned-amd64/SHA256SUMS.unsigned"
+          hanzo release checksums "$RUNNER_TEMP/unsigned-arm64" --verify "$RUNNER_TEMP/unsigned-arm64/SHA256SUMS.unsigned"
           cmp -s "$RUNNER_TEMP/unsigned-amd64/updater.pubkey" "$RUNNER_TEMP/unsigned-arm64/updater.pubkey"
           rm -rf "$RUNNER_TEMP/signed" && mkdir -p "$RUNNER_TEMP/signed"
           for src in "$RUNNER_TEMP/unsigned-amd64" "$RUNNER_TEMP/unsigned-arm64"; do
@@ -583,17 +632,20 @@ jobs:
             done
           done
           cp "$RUNNER_TEMP/unsigned-amd64/updater.pubkey" "$RUNNER_TEMP/signed/updater.pubkey"
-      - name: Sign immutable Linux AppImage updater bundles
-        env:
-          KMS_UPDATE_CLIENT_ID: ${{ secrets.KMS_DESKTOP_UPDATE_CLIENT_ID }}
-          KMS_UPDATE_CLIENT_SECRET: ${{ secrets.KMS_DESKTOP_UPDATE_CLIENT_SECRET }}
+      - name: Remotely sign immutable Linux AppImage updater bundles via Hanzo KMS OIDC
         run: |
           set -euo pipefail
-          bash scripts/updater-sign.sh sign \
-            "$RUNNER_TEMP/signed/updater.pubkey" \
+          hanzo release sign-updater \
             "$RUNNER_TEMP/signed/Hanzo_Desktop_${V}_amd64.AppImage" \
-            "$RUNNER_TEMP/signed/Hanzo_Desktop_${V}_arm64.AppImage"
-          bash scripts/release.sh digest "$RUNNER_TEMP/signed" "$RUNNER_TEMP/signed/SHA256SUMS.signed"
+            "$RUNNER_TEMP/signed/Hanzo_Desktop_${V}_arm64.AppImage" \
+            --key "$KMS_UPDATE_KEY" \
+            --expected-pubkey "$RUNNER_TEMP/signed/updater.pubkey" \
+            --repo-id "$RELEASE_REPO" \
+            --commit-sha "$APP_REF" \
+            --version "$V" \
+            --workflow-ref "$GITHUB_WORKFLOW_REF" \
+            --workflow-sha "$GITHUB_SHA"
+          hanzo release checksums "$RUNNER_TEMP/signed" --out "$RUNNER_TEMP/signed/SHA256SUMS.signed"
           ls -l "$RUNNER_TEMP/signed"
       - name: Upload signed Linux artifact
         uses: actions/upload-artifact@v4
@@ -610,20 +662,23 @@ jobs:
     needs: [meta, build-windows]
     permissions:
       contents: read
+      id-token: write
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
       V: ${{ needs.meta.outputs.version }}
-      KMS_UPDATE_PRINCIPAL: ${{ inputs.kms_update_principal || 'hanzo-desktop-update' }}
+      APP_REF: ${{ needs.meta.outputs.app_ref }}
+      KMS_UPDATE_KEY: ${{ inputs.kms_update_key || 'desktop-updater' }}
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Install minisign
+      - name: Install native hanzo CLI
         run: |
           set -euo pipefail
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends minisign
+          curl -fsSL https://hanzo.sh | sh
+          echo "$HOME/.hanzo/bin" >> "$GITHUB_PATH"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - name: Download immutable unsigned Windows artifact
         uses: actions/download-artifact@v4
         with:
@@ -632,7 +687,7 @@ jobs:
       - name: Verify unsigned artifact SHA-256 digests
         run: |
           set -euo pipefail
-          bash scripts/release.sh verify-digests "$RUNNER_TEMP/unsigned" "$RUNNER_TEMP/unsigned/SHA256SUMS.unsigned"
+          hanzo release checksums "$RUNNER_TEMP/unsigned" --verify "$RUNNER_TEMP/unsigned/SHA256SUMS.unsigned"
           rm -rf "$RUNNER_TEMP/signed" && mkdir -p "$RUNNER_TEMP/signed"
           for f in "$RUNNER_TEMP/unsigned"/*; do
             name=$(basename "$f")
@@ -641,16 +696,19 @@ jobs:
             esac
             cp "$f" "$RUNNER_TEMP/signed/$name"
           done
-      - name: Sign immutable Windows NSIS updater bundle
-        env:
-          KMS_UPDATE_CLIENT_ID: ${{ secrets.KMS_DESKTOP_UPDATE_CLIENT_ID }}
-          KMS_UPDATE_CLIENT_SECRET: ${{ secrets.KMS_DESKTOP_UPDATE_CLIENT_SECRET }}
+      - name: Remotely sign immutable Windows NSIS updater bundle via Hanzo KMS OIDC
         run: |
           set -euo pipefail
-          bash scripts/updater-sign.sh sign \
-            "$RUNNER_TEMP/signed/updater.pubkey" \
-            "$RUNNER_TEMP/signed/Hanzo_Desktop_${V}_x64-setup.exe"
-          bash scripts/release.sh digest "$RUNNER_TEMP/signed" "$RUNNER_TEMP/signed/SHA256SUMS.signed"
+          hanzo release sign-updater \
+            "$RUNNER_TEMP/signed/Hanzo_Desktop_${V}_x64-setup.exe" \
+            --key "$KMS_UPDATE_KEY" \
+            --expected-pubkey "$RUNNER_TEMP/signed/updater.pubkey" \
+            --repo-id "$RELEASE_REPO" \
+            --commit-sha "$APP_REF" \
+            --version "$V" \
+            --workflow-ref "$GITHUB_WORKFLOW_REF" \
+            --workflow-sha "$GITHUB_SHA"
+          hanzo release checksums "$RUNNER_TEMP/signed" --out "$RUNNER_TEMP/signed/SHA256SUMS.signed"
           ls -l "$RUNNER_TEMP/signed"
       - name: Upload signed Windows artifact
         uses: actions/upload-artifact@v4
@@ -678,11 +736,12 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Install minisign for signature verification
+      - name: Install native hanzo CLI for checksum and signature verification
         run: |
           set -euo pipefail
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends minisign
+          curl -fsSL https://hanzo.sh | sh
+          echo "$HOME/.hanzo/bin" >> "$GITHUB_PATH"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - name: Download signed macOS aarch64 artifact
         uses: actions/download-artifact@v4
         with:

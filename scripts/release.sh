@@ -1,5 +1,9 @@
 #!/usr/bin/env bash
-# Single GitHub Release helper for hanzoai/desktop.
+# Thin GitHub Release orchestrator for hanzoai/desktop.
+#
+# All immutable SHA pin-checks, SHA-256 manifests, and cryptographic signature
+# verification are delegated to the canonical native Rust `hanzo` CLI
+# (`hanzo release pin-check`, `hanzo release checksums`, `hanzo kms verify`).
 #
 #   release.sh meta <version> <app_sha>
 #   release.sh fetch <app_sha> <version> <dest>
@@ -7,46 +11,17 @@
 #   release.sh verify-digests <dir> <sums_file>
 #   release.sh verify-staging <version> <app_sha> <artifacts_dir> <staging_dir>
 #   release.sh publish <tag> <version> <prerelease> <app_sha> <artifacts_dir>
-#
-# Security guarantees:
-# - Production releases require an explicit, immutable 40-char lowercase hex commit SHA
-#   ([0-9a-f]{40}); mutable refs (branches like `main`, tags like `v1.2.9`, short SHAs)
-#   are rejected in both `meta` and `fetch`.
-# - `fetch` verifies the checked-out HEAD SHA and desktop/package.json version, and
-#   never uses KMS or signing credentials.
-# - `meta`, `fetch`, `digest`, `verify-digests`, and `verify-staging` require zero
-#   write permissions and zero signing credentials.
-# - `publish` runs with zero signing/KMS credentials and verifies all artifact SHA-256
-#   digests and minisign updater signatures before creating or publishing the release.
 set -euo pipefail
 
-script_dir=$(cd "$(dirname "$0")" && pwd)
+hanzo_bin="${HANZO_BIN:-hanzo}"
 api_base="${GITHUB_API_URL:-https://api.github.com}/repos/${GITHUB_REPOSITORY:-hanzoai/desktop}"
 upload_base="https://uploads.github.com/repos/${GITHUB_REPOSITORY:-hanzoai/desktop}"
 
-sha256_file() {
-  local f=$1
-  if command -v sha256sum >/dev/null 2>&1; then
-    sha256sum "$f" | awk '{print $1}'
-  else
-    shasum -a 256 "$f" | awk '{print $1}'
-  fi
-}
-
-validate_semver() {
-  local v=$1
-  if ! [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
-    echo "::error::invalid semver version: $v" >&2
-    return 1
-  fi
-}
-
-validate_immutable_sha() {
-  local ref=$1
-  if ! [[ "$ref" =~ ^[0-9a-f]{40}$ ]]; then
-    echo "::error::invalid app_ref '$ref': production releases require an explicit immutable 40-char lowercase hexadecimal commit SHA ([0-9a-f]{40}); mutable branches, tags, and short SHAs are forbidden" >&2
-    return 1
-  fi
+require_hanzo() {
+  command -v "$hanzo_bin" >/dev/null 2>&1 || {
+    echo "::error::native hanzo CLI ($hanzo_bin) is required; install via https://hanzo.sh" >&2
+    exit 1
+  }
 }
 
 assert_no_signing_or_kms_creds() {
@@ -90,12 +65,11 @@ _backoff_sleep() {
 }
 
 _fetch_sha_with_retries() {
-  local label=$1 host=$2 token=$3 repo_url=$4 app_sha=$5 dest=$6 attempt http_ver actual_sha
-  validate_immutable_sha "$app_sha" || return 1
+  local label=$1 host=$2 token=$3 repo_url=$4 app_sha=$5 dest=$6 attempt http_ver
+  "$hanzo_bin" release pin-check --sha "$app_sha" >/dev/null || return 1
 
   for attempt in 1 2 3 4 5; do
     rm -rf "$dest"
-    # Fall back to HTTP/1.1 after attempt 2 to bypass transient HTTP/2 503/56 edge resets.
     http_ver="HTTP/2"
     [[ "$attempt" -ge 3 ]] && http_ver="HTTP/1.1"
 
@@ -130,9 +104,7 @@ _fetch_sha_with_retries() {
 
     if [[ "$fetch_ok" -eq 1 ]]; then
       git -C "$dest" checkout -q --detach FETCH_HEAD
-      actual_sha=$(git -C "$dest" rev-parse --verify HEAD)
-      if [[ "$actual_sha" != "$app_sha" ]]; then
-        echo "::error::checked-out commit $actual_sha does not match required immutable SHA $app_sha" >&2
+      if ! "$hanzo_bin" release pin-check --sha "$app_sha" --repo-dir "$dest" >/dev/null; then
         rm -rf "$dest"
         return 1
       fi
@@ -178,12 +150,12 @@ cmd_meta() {
   [[ "$#" -eq 2 ]] || { echo "usage: release.sh meta <version> <app_sha>" >&2; exit 1; }
   local input_version=$1 input_ref=$2 version tag prerelease
   assert_no_signing_or_kms_creds "meta"
+  require_hanzo
 
   version="${input_version#v}"
-  validate_semver "$version"
-  validate_immutable_sha "$input_ref"
-
   tag="v${version}"
+  "$hanzo_bin" release pin-check --sha "$input_ref" --version "$version" --tag "$tag"
+
   prerelease=false
   case "$version" in *-*) prerelease=true ;; esac
 
@@ -200,12 +172,12 @@ cmd_meta() {
 
 cmd_fetch() {
   [[ "$#" -eq 3 ]] || { echo "usage: release.sh fetch <app_sha> <version> <dest>" >&2; exit 1; }
-  local app_ref=$1 version=$2 dest=$3 forge_host cloned=0 actual_sha dec
+  local app_ref=$1 version=$2 dest=$3 forge_host cloned=0
   assert_no_signing_or_kms_creds "fetch"
+  require_hanzo
 
-  validate_immutable_sha "$app_ref"
-  validate_semver "${version#v}"
   version="${version#v}"
+  "$hanzo_bin" release pin-check --sha "$app_ref" --version "$version" >/dev/null
 
   forge_host="${FORGE_HOST:-git.hanzo.ai}"
   local source_tok="${SOURCE_FETCH_TOKEN:-${FALLBACK_PAT:-}}"
@@ -234,101 +206,33 @@ cmd_fetch() {
 
   [[ "$cloned" -eq 1 ]] || { echo "::error::failed to fetch immutable commit hanzo-inc/app@$app_ref" >&2; exit 1; }
 
-  actual_sha=$(git -C "$dest" rev-parse --verify HEAD)
-  if [[ "$actual_sha" != "$app_ref" ]]; then
-    echo "::error::checked-out HEAD $actual_sha does not match expected immutable SHA $app_ref" >&2
+  if ! "$hanzo_bin" release pin-check --sha "$app_ref" --repo-dir "$dest" --version "$version" --version-file "$dest/desktop/package.json"; then
     rm -rf "$dest"
     exit 1
   fi
-
-  [[ -f "$dest/desktop/package.json" ]] || { echo "::error::missing desktop/package.json at commit $app_ref" >&2; rm -rf "$dest"; exit 1; }
-  dec=$(jq -r .version "$dest/desktop/package.json")
-  if [[ "$dec" != "$version" ]]; then
-    echo "::error::desktop/package.json declares $dec, expected $version (commit $app_ref)" >&2
-    rm -rf "$dest"
-    exit 1
-  fi
-  echo "verified hanzo-inc/app@$actual_sha matches desktop version $version"
+  echo "verified hanzo-inc/app@$app_ref matches desktop version $version"
 }
 
 cmd_digest() {
   [[ "$#" -eq 2 ]] || { echo "usage: release.sh digest <dir> <out_file>" >&2; exit 1; }
-  local dir=$1 out_file=$2 tmp f name hash count=0
-  [[ -d "$dir" ]] || { echo "::error::digest directory not found: $dir" >&2; exit 1; }
-
-  tmp=$(mktemp)
-  trap 'rm -f "${tmp:-}"' RETURN
-
-  while IFS= read -r f; do
-    name=$(basename "$f")
-    case "$name" in
-      SHA256SUMS|SHA256SUMS.*) continue ;;
-    esac
-    hash=$(sha256_file "$f")
-    printf '%s  %s\n' "$hash" "$name" >> "$tmp"
-    count=$((count + 1))
-  done < <(find "$dir" -maxdepth 1 -type f | LC_ALL=C sort)
-
-  [[ "$count" -gt 0 ]] || { echo "::error::no files found to hash in $dir" >&2; exit 1; }
-  mkdir -p "$(dirname "$out_file")"
-  LC_ALL=C sort -k2 "$tmp" > "$out_file"
-  echo "wrote $count SHA-256 digests to $out_file"
+  require_hanzo
+  "$hanzo_bin" release checksums "$1" --out "$2"
 }
 
 cmd_verify_digests() {
   [[ "$#" -eq 2 ]] || { echo "usage: release.sh verify-digests <dir> <sums_file>" >&2; exit 1; }
-  local dir=$1 sums_file=$2 line expected name actual count=0
-  [[ -d "$dir" ]] || { echo "::error::artifact directory not found: $dir" >&2; exit 1; }
-  [[ -f "$sums_file" && -s "$sums_file" ]] || { echo "::error::missing or empty digest manifest: $sums_file" >&2; exit 1; }
-
-  local seen_list
-  seen_list=$(mktemp)
-  trap 'rm -f "${seen_list:-}"' RETURN
-
-  while IFS= read -r line; do
-    [[ -n "$line" ]] || continue
-    if ! [[ "$line" =~ ^([0-9a-f]{64})[[:space:]][[:space:]]([^/]+)$ ]]; then
-      echo "::error::malformed digest line in $sums_file: $line" >&2
-      exit 1
-    fi
-    expected="${BASH_REMATCH[1]}"
-    name="${BASH_REMATCH[2]}"
-    [[ -f "$dir/$name" ]] || { echo "::error::manifest lists missing file $dir/$name" >&2; exit 1; }
-    actual=$(sha256_file "$dir/$name")
-    if [[ "$actual" != "$expected" ]]; then
-      echo "::error::SHA-256 mismatch for $name (expected $expected, got $actual)" >&2
-      exit 1
-    fi
-    printf '%s\n' "$name" >> "$seen_list"
-    count=$((count + 1))
-  done < "$sums_file"
-
-  [[ "$count" -gt 0 ]] || { echo "::error::digest manifest $sums_file contained zero entries" >&2; exit 1; }
-
-  # Reject any unhashed files smuggled into the artifact directory.
-  local f fname
-  while IFS= read -r f; do
-    fname=$(basename "$f")
-    case "$fname" in
-      SHA256SUMS|SHA256SUMS.*) continue ;;
-    esac
-    if ! grep -qxF "$fname" "$seen_list"; then
-      echo "::error::unhashed file present in $dir: $fname" >&2
-      exit 1
-    fi
-  done < <(find "$dir" -maxdepth 1 -type f | LC_ALL=C sort)
-
-  echo "verified $count SHA-256 digests in $dir"
+  require_hanzo
+  "$hanzo_bin" release checksums "$1" --verify "$2"
 }
 
 cmd_verify_staging() {
   [[ "$#" -eq 4 ]] || { echo "usage: release.sh verify-staging <version> <app_sha> <artifacts_dir> <staging_dir>" >&2; exit 1; }
   local v=$1 app_ref=$2 artifacts_dir=$3 staging_dir=$4
   assert_no_signing_or_kms_creds "verify-staging"
+  require_hanzo
 
   v="${v#v}"
-  validate_semver "$v"
-  validate_immutable_sha "$app_ref"
+  "$hanzo_bin" release pin-check --sha "$app_ref" --version "$v" >/dev/null
   [[ -d "$artifacts_dir" ]] || { echo "::error::artifacts directory not found: $artifacts_dir" >&2; exit 1; }
 
   rm -rf "$staging_dir"
@@ -346,7 +250,7 @@ cmd_verify_staging() {
   for sub in "${required_signed_dirs[@]}"; do
     subdir="$artifacts_dir/$sub"
     [[ -d "$subdir" ]] || { echo "::error::missing required signed artifact directory: $sub" >&2; exit 1; }
-    cmd_verify_digests "$subdir" "$subdir/SHA256SUMS.signed"
+    "$hanzo_bin" release checksums "$subdir" --verify "$subdir/SHA256SUMS.signed"
     [[ -f "$subdir/updater.pubkey" && -s "$subdir/updater.pubkey" ]] \
       || { echo "::error::missing updater.pubkey in $sub" >&2; exit 1; }
     if [[ -z "$pubkey_ref" ]]; then
@@ -368,10 +272,9 @@ cmd_verify_staging() {
     done < <(find "$subdir" -maxdepth 1 -type f | LC_ALL=C sort)
   done
 
-  # Optional unsigned Windows Store MSIX artifact (verified against SHA256SUMS.unsigned).
   if [[ -d "$artifacts_dir/unsigned-windows-store" ]]; then
     subdir="$artifacts_dir/unsigned-windows-store"
-    cmd_verify_digests "$subdir" "$subdir/SHA256SUMS.unsigned"
+    "$hanzo_bin" release checksums "$subdir" --verify "$subdir/SHA256SUMS.unsigned"
     while IFS= read -r f; do
       name=$(basename "$f")
       case "$name" in
@@ -385,7 +288,6 @@ cmd_verify_staging() {
     done < <(find "$subdir" -maxdepth 1 -type f | LC_ALL=C sort)
   fi
 
-  # Verify all required release assets are present.
   local missing=0 n
   for n in \
     "Hanzo_Desktop_${v}_aarch64.dmg" \
@@ -406,7 +308,6 @@ cmd_verify_staging() {
   done
   [[ "$missing" -eq 0 ]] || exit 1
 
-  # Cryptographically verify every .sig file against the verified updater public key.
   local signed_bundles=()
   while IFS= read -r f; do
     case "$f" in
@@ -420,7 +321,9 @@ cmd_verify_staging() {
   [[ "${#signed_bundles[@]}" -ge 4 ]] \
     || { echo "::error::expected at least 4 signed updater bundles, found ${#signed_bundles[@]}" >&2; exit 1; }
 
-  bash "$script_dir/updater-sign.sh" verify "$pubkey_ref" "${signed_bundles[@]}"
+  for f in "${signed_bundles[@]}"; do
+    "$hanzo_bin" kms verify "$f" --sig "${f}.sig" --pubkey "$pubkey_ref"
+  done
   echo "verified all release digests and ${#signed_bundles[@]} updater signatures for v${v} (commit $app_ref)"
 }
 
@@ -428,11 +331,10 @@ cmd_publish() {
   [[ "$#" -eq 5 ]] || { echo "usage: release.sh publish <tag> <version> <prerelease> <app_sha> <artifacts_dir>" >&2; exit 1; }
   local tag=$1 v=$2 pre=$3 app_ref=$4 artifacts_dir=$5
   assert_no_signing_or_kms_creds "publish"
+  require_hanzo
 
   v="${v#v}"
-  validate_semver "$v"
-  validate_immutable_sha "$app_ref"
-  [[ "$tag" == "v${v}" ]] || { echo "::error::tag $tag does not match version $v" >&2; exit 1; }
+  "$hanzo_bin" release pin-check --sha "$app_ref" --version "$v" --tag "$tag" >/dev/null
   : "${GITHUB_TOKEN:?GITHUB_TOKEN is required to publish GitHub Release}"
 
   local work staging
@@ -440,10 +342,8 @@ cmd_publish() {
   trap 'rm -rf "${work:-}"' EXIT
   staging="$work/staging"
 
-  # 1. Verify EVERY artifact hash and EVERY minisign signature BEFORE calling GitHub Releases API.
   cmd_verify_staging "$v" "$app_ref" "$artifacts_dir" "$staging"
 
-  # 2. Find or create the draft GitHub Release (publish is the sole job with contents: write).
   local rid="" page=1 out
   while :; do
     out=$(api "$api_base/releases?per_page=100&page=$page")
@@ -462,14 +362,12 @@ cmd_publish() {
       '{tag_name: $t, name: $n, body: $b, draft: true, prerelease: $pre, target_commitish: "main", generate_release_notes: true}')" | jq -r .id)
   fi
 
-  # 3. Upload all verified release assets.
   local f
   while IFS= read -r f; do
     asset_put "$rid" "$f"
   done < <(find "$staging" -maxdepth 1 -type f | LC_ALL=C sort)
 
-  # 4. Compute atomic SHA256SUMS + latest.json from verified staged assets.
-  cmd_digest "$staging" "$work/SHA256SUMS"
+  "$hanzo_bin" release checksums "$staging" --out "$work/SHA256SUMS"
 
   local base platforms bundle keys s key
   base="https://github.com/${GITHUB_REPOSITORY:-hanzoai/desktop}/releases/download/${tag}"
