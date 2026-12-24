@@ -3,7 +3,7 @@
 set -euo pipefail
 
 repo_root=$(cd "$(dirname "$0")/.." && pwd)
-workflow="$repo_root/.github/workflows/release.yml"
+workflow="$repo_root/.hanzo/workflows/release.yml"
 helper="$repo_root/scripts/macos-apple-signing.sh"
 
 fail() {

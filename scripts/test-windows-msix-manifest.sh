@@ -4,8 +4,8 @@ set -euo pipefail
 # Regression tests for MSIX AppxManifest.xml Publisher X.500 quoting & validation.
 repo_root=$(cd "$(dirname "$0")/.." && pwd)
 script="$repo_root/scripts/windows-msix-manifest.sh"
-release_yml="$repo_root/.github/workflows/release.yml"
-ci_yml="$repo_root/.github/workflows/ci.yml"
+release_yml="$repo_root/.hanzo/workflows/release.yml"
+ci_yml="$repo_root/.hanzo/workflows/ci.yml"
 
 bash -n "$script"
 

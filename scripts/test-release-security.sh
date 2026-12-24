@@ -3,7 +3,7 @@
 #
 # Verifies:
 #   1. Legacy ad-hoc `scripts/updater-sign.sh` is deleted and `bash -n` passes on remaining scripts.
-#   2. Static YAML policy audit on `.github/workflows/release.yml`:
+#   2. Static YAML policy audit on `.hanzo/workflows/release.yml`:
 #      - Top-level permissions == {contents: read}, zero top-level KMS/signing secrets
 #      - 0 build jobs have contents: write, id-token: write, or KMS/Apple/Tauri signing credentials
 #      - sign-* jobs have exact permissions {contents: read, id-token: write}, run 0 build cmds,
@@ -17,7 +17,7 @@
 set -euo pipefail
 
 repo_root=$(cd "$(dirname "$0")/.." && pwd)
-workflow="$repo_root/.github/workflows/release.yml"
+workflow="$repo_root/.hanzo/workflows/release.yml"
 release_sh="$repo_root/scripts/release.sh"
 macos_sign_sh="$repo_root/scripts/macos-apple-signing.sh"
 hanzo_bin="${HANZO_BIN:-hanzo}"
@@ -48,7 +48,7 @@ do
 done
 echo "[1/5] legacy updater-sign.sh absent & bash -n passed on all scripts"
 
-# 2. YAML parse + static release security policy checks on .github/workflows/release.yml
+# 2. YAML parse + static release security policy checks on .hanzo/workflows/release.yml
 python3 - "$workflow" <<'PY'
 import re, sys, yaml
 from pathlib import Path

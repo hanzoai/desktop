@@ -1,3 +1,9 @@
+# NOTE: Legacy/archived Desktop release workflow.
+# Hanzo Desktop releases now run natively from
+# `hanzo-inc/app/.hanzo/workflows/desktop-release.yml` on Hanzo Factory.
+# This file was moved out of `.github/workflows/` so GitHub Actions never runs
+# on the public `hanzoai/desktop` distribution mirror.
+#
 # Unified Hanzo Desktop release workflow (Phase 1 Release Security Hardened).
 #
 # Strictly isolated three-stage pipeline:

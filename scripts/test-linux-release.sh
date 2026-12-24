@@ -3,8 +3,8 @@ set -euo pipefail
 
 # Contract & unit tests for Linux release workflow and helper scripts.
 repo_root=$(cd "$(dirname "$0")/.." && pwd)
-release_yml="$repo_root/.github/workflows/release.yml"
-ci_yml="$repo_root/.github/workflows/ci.yml"
+release_yml="$repo_root/.hanzo/workflows/release.yml"
+ci_yml="$repo_root/.hanzo/workflows/ci.yml"
 forge_cicd="$repo_root/.hanzo/workflows/cicd.yml"
 
 fail() {
