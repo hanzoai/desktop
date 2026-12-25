@@ -11,6 +11,7 @@ import {
   Terminal,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { SiAtHomeSection } from './SiAtHomeSection';
 
 export const DEFAULT_HANZOD_API_URL = 'http://127.0.0.1:3690';
 
@@ -1285,6 +1286,8 @@ export function ResearchOptInPanel({
           </p>
         )}
       </section>
+
+      <SiAtHomeSection daemonBaseUrl={baseUrl} onSaved={onSaved} />
     </div>
   );
 }
